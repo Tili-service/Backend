@@ -1,2 +1,2 @@
 ALTER TABLE store
-    ADD COLUMN sumup_refresh_token VARCHAR(255);
+    ADD COLUMN IF NOT EXISTS sumup_refresh_token VARCHAR(255);

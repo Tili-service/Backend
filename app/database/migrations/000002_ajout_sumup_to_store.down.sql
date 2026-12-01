@@ -1,3 +1,3 @@
 ALTER TABLE store
-DROP COLUMN sumup_merchant_code,
-DROP COLUMN sumup_access_token;
+DROP COLUMN IF EXISTS sumup_merchant_code,
+DROP COLUMN IF EXISTS sumup_access_token;

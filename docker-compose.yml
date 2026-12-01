@@ -40,7 +40,7 @@ services:
       db:
         condition: service_healthy
     volumes:
-      - ./database/migrations:/migrations
+      - ./app/database/migrations:/migrations
     command:
       - -path=/migrations
       - -database=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@tili-db:${POSTGRES_PORT}/${POSTGRES_DB}?sslmode=disable

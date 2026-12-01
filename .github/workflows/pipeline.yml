@@ -122,7 +122,6 @@ jobs:
           context: ./app
           push: true
           tags: |
-            ghcr.io/tili-service/backend:latest
             ghcr.io/tili-service/backend:${{ github.sha }}
           secrets: |
             GIT_AUTH_TOKEN=${{ secrets.GIT_AUTH_TOKEN }}

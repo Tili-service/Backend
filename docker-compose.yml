@@ -97,7 +97,6 @@ services:
 
 networks:
   tili-network:
-    name: tili-network
 
 volumes:
   pgdata:

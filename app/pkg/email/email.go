@@ -121,6 +121,22 @@ var getNewLicenseActiveEmailContent = func(licenseLink string) (string, error) {
 	return content, nil
 }
 
+var getResetPasswordEmailContent = func(resetLink string) (string, error) {
+	tpl, err := pongo2.FromFile("html/reset_password.html")
+	if err != nil {
+		log.Fatalf("Erreur lors de la lecture du template: %s", err)
+	}
+	ctx := pongo2.Context{
+		"reset_link": resetLink,
+	}
+
+	content, err := tpl.Execute(ctx)
+	if err != nil {
+		log.Fatalf("Erreur lors de l'exécution du template: %s", err)
+	}
+	return content, nil
+}
+
 var getNewProfileCreatedEmailContent = func(profileStoreID uuid.UUID, profileName string, profilePIN string) (string, error) {
 	tpl, err := pongo2.FromFile("html/new_profile_created.html")
 	if err != nil {
@@ -164,6 +180,10 @@ func GetWelcomeEmailContent(name string, email string) (string, error) {
 
 func GetNewPaymentLinkEmailContent(offer string, paymentLinkURL string) (string, error) {
 	return getNewPaymentLinkEmailContent(offer, paymentLinkURL)
+}
+
+func GetResetPasswordEmailContent(resetLink string) (string, error) {
+	return getResetPasswordEmailContent(resetLink)
 }
 
 func GetNewLicenseActiveEmailContent(licenseLink string) (string, error) {

@@ -147,14 +147,22 @@ func (h *Handler) ForgotPassword(c *gin.Context) {
 // @Tags         account
 // @Accept       json
 // @Produce      json
-// @Param        token query string true "Password reset token"
+// @Param        token body ResetPasswordTokenCheckInput true "Password reset token"
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  map[string]interface{}
 // @Failure      404  {object}  map[string]interface{}
 // @Failure      500  {object}  map[string]interface{}
 // @Router       /account/token-password-check [post]
 func (h *Handler) TokenPasswordCheck(c *gin.Context) {
-	token := c.Query("token")
+	var input struct {
+		Token string `json:"token" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	token := input.Token
 	if token == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "token is required"})
 		return

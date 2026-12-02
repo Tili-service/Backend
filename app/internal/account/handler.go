@@ -2,6 +2,7 @@ package account
 
 import (
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -132,11 +133,8 @@ func (h *Handler) FogetPassword(c *gin.Context) {
 
 	err := h.service.ForgotPassword(c.Request.Context(), input.Email)
 	if err != nil {
-		if errors.Is(err, ErrAccountNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "account not found"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		log.Printf("Error when sending token: %v", err)
 		return
 	}
 
@@ -168,7 +166,8 @@ func (h *Handler) TokenPasswordCheck(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "invalid or expired token"})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		log.Printf("Error when checking token: %v", err)
 		return
 	}
 
@@ -197,10 +196,11 @@ func (h *Handler) ResetPasswordWithToken(c *gin.Context) {
 	err := h.service.ResetPasswordWithToken(c.Request.Context(), input.Token, input.Password)
 	if err != nil {
 		if errors.Is(err, ErrAccountNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "invalid or expired token"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid or expired token"})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		log.Printf("Error resetting password with token: %v", err)
 		return
 	}
 

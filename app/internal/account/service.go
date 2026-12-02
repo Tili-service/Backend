@@ -131,7 +131,9 @@ func (s *Service) ForgotPassword(ctx context.Context, email_addr string) error {
 	hashedToken := token.HashToken(gen_token)
 
 	err = s.repo.AddTokenInCache(ctx, hashedToken, acc.AccountID, TTL_PASSWORD_Token_Redis)
-
+	if err != nil {
+		return fmt.Errorf("error saving reset token in cache: %w", err)
+	}
 	frontendURL := os.Getenv("APP_URL")
 	resetLink := fmt.Sprintf("%s/reset-password?token=%s", frontendURL, gen_token)
 	content, err := email.GetResetPasswordEmailContent(resetLink)

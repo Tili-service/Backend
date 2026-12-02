@@ -97,7 +97,7 @@ func main() {
 	defer redisClient.Close()
 	stripe.Key = os.Getenv("STRIPE_API_KEY")
 
-	accountRepo := account.NewRepository(db)
+	accountRepo := account.NewRepository(db, redisClient)
 	profileRepo := profile.NewRepository(db)
 	storeRepo := store.NewRepository(db, redisClient)
 

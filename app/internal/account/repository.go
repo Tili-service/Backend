@@ -2,19 +2,26 @@ package account
 
 import (
 	"context"
+	"time"
 
 	"tili/app/pkg/db"
 
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 	"github.com/uptrace/bun"
 )
 
 type Repository struct {
-	db *bun.DB
+	db    *bun.DB
+	cache *redis.Client
 }
 
-func NewRepository(d *db.Db, cacheClients ...interface{}) *Repository {
-	return &Repository{db: d.DB}
+func NewRepository(d *db.Db, cacheClients ...*redis.Client) *Repository {
+	var cacheClient *redis.Client
+	if len(cacheClients) > 0 {
+		cacheClient = cacheClients[0]
+	}
+	return &Repository{db: d.DB, cache: cacheClient}
 }
 
 func (r *Repository) Create(ctx context.Context, a *Account) error {
@@ -72,4 +79,24 @@ func (r *Repository) UpdatePassword(ctx context.Context, id uuid.UUID, newPasswo
 		Where("account_id = ?", id).
 		Exec(ctx)
 	return err
+}
+
+func (r *Repository) AddTokenInCache(ctx context.Context, token string, accountID uuid.UUID, ttl time.Duration) error {
+	return r.cache.Set(ctx, token, accountID.String(), ttl).Err()
+}
+
+func (r *Repository) GetAccountIDByToken(ctx context.Context, token string) (uuid.UUID, error) {
+	accountIDStr, err := r.cache.Get(ctx, token).Result()
+	if err != nil {
+		return uuid.Nil, err
+	}
+	accountID, err := uuid.Parse(accountIDStr)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return accountID, nil
+}
+
+func (r *Repository) DeleteTokenFromCache(ctx context.Context, token string) error {
+	return r.cache.Del(ctx, token).Err()
 }

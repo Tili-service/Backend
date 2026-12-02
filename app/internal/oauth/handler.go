@@ -50,7 +50,7 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 }
 
 func isSecure() bool {
-	return strings.HasPrefix(os.Getenv("BACKEND_URL"), "https://")
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(os.Getenv("BACKEND_URL"))), "https://")
 }
 
 func setCookie(c *gin.Context, name, value string, maxAge int) {

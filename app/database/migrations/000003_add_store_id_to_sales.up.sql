@@ -10,6 +10,6 @@
 -- application code), so this only affects rows created before this
 -- migration runs.
 ALTER TABLE sales
-    ADD COLUMN store_id UUID REFERENCES store(store_id) ON DELETE CASCADE;
+    ADD COLUMN IF NOT EXISTS store_id UUID REFERENCES store(store_id) ON DELETE CASCADE;
 
-CREATE INDEX idx_sales_store_id ON sales(store_id, time_stamp);
+CREATE INDEX IF NOT EXISTS idx_sales_store_id ON sales(store_id, time_stamp);

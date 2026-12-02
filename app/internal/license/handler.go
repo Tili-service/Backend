@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 
@@ -174,6 +175,7 @@ func (h *Handler) HandleStripeWebhook(c *gin.Context) {
 
 	event, err := webhook.ConstructEvent(payload, sigHeader, endpointSecret)
 	if err != nil {
+		log.Printf("webhook verify error: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Signature invalide"})
 		return
 	}

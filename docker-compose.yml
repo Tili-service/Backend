@@ -34,20 +34,6 @@ services:
     networks:
       - tili-network
 
-  migrate:
-    image: migrate/migrate
-    depends_on:
-      db:
-        condition: service_healthy
-    volumes:
-      - ./database/migrations:/migrations
-    command:
-      - -path=/migrations
-      - -database=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@tili-db:${POSTGRES_PORT}/${POSTGRES_DB}?sslmode=disable
-      - up
-    networks:
-      - tili-network
-
   backend:
     build: ./app
     container_name: tili-backend
@@ -79,8 +65,6 @@ services:
       - TILI_SMTP_USER=${TILI_SMTP_USER}
       - TILI_SMTP_PASS=${TILI_SMTP_PASS}
     depends_on:
-      migrate:
-        condition: service_completed_successfully
       redis:
         condition: service_healthy
     networks:
@@ -113,7 +97,6 @@ services:
 
 networks:
   tili-network:
-    name: tili-network
 
 volumes:
   pgdata:

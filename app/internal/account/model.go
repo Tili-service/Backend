@@ -49,5 +49,5 @@ type ResetPasswordTokenCheckInput struct {
 
 type ResetPasswordInputWithToken struct {
 	Token    string `json:"token" binding:"required"`
-	Password string `json:"new_password" binding:"required,min=6"`
+	Password string `json:"password" binding:"required,min=6"`
 }

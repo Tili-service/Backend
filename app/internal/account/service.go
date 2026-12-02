@@ -5,23 +5,28 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/stripe/stripe-go/v84"
 	"github.com/stripe/stripe-go/v84/customer"
 
 	"tili/app/internal/profile"
 	"tili/app/internal/store"
+	"tili/app/internal/token"
 	"tili/app/pkg/email"
 
 	"github.com/google/uuid"
 )
 
 var (
-	ErrAccountNotFound = errors.New("account not found")
-	ErrEmailExists     = errors.New("email already exists")
-	ErrInvalidPassword = errors.New("invalid password")
+	ErrAccountNotFound       = errors.New("account not found")
+	ErrEmailExists           = errors.New("email already exists")
+	ErrInvalidPassword       = errors.New("invalid password")
+	TTL_PASSWORD_Token_Redis = 15 * time.Minute
 )
 
 type LicenseDeleter interface {
@@ -107,6 +112,72 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (*Account, []stor
 	}
 
 	return acc, stores, nil
+}
+
+func (s *Service) ForgotPassword(ctx context.Context, email_addr string) error {
+	acc, err := s.repo.FindByEmail(ctx, email_addr)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+
+	gen_token, err := token.GenerateResetToken()
+	if err != nil {
+		return err
+	}
+
+	hashedToken := token.HashToken(gen_token)
+
+	err = s.repo.AddTokenInCache(ctx, hashedToken, acc.AccountID, TTL_PASSWORD_Token_Redis)
+
+	frontendURL := os.Getenv("APP_URL")
+	resetLink := fmt.Sprintf("%s/reset-password?token=%s", frontendURL, gen_token)
+	content, err := email.GetResetPasswordEmailContent(resetLink)
+	if err != nil {
+		return fmt.Errorf("error generating email content: %w", err)
+	}
+
+	err = s.emailClient.SendEmail(acc.Email, "Réinitialisation de votre mot de passe", content)
+	if err != nil {
+		return fmt.Errorf("error sending reset password email: %w", err)
+	}
+
+	return nil
+}
+
+func (s *Service) CheckResetToken(ctx context.Context, tokenString string) (uuid.UUID, error) {
+	hashedToken := token.HashToken(tokenString)
+
+	accountID, err := s.repo.GetAccountIDByToken(ctx, hashedToken)
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return uuid.Nil, errors.New("invalid or expired token")
+		}
+		return uuid.Nil, err
+	}
+
+	return accountID, nil
+}
+
+func (s *Service) ResetPasswordWithToken(ctx context.Context, tokenString string, newPassword string) error {
+	accountID, err := s.CheckResetToken(ctx, tokenString)
+	if err != nil {
+		return err
+	}
+
+	hashed, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+
+	err = s.repo.UpdatePassword(ctx, accountID, string(hashed))
+	if err != nil {
+		return err
+	}
+
+	return nil
 }
 
 func (s *Service) Exists(ctx context.Context, accountID uuid.UUID) (bool, error) {

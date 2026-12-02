@@ -1,6 +1,7 @@
 package email
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"strconv"
@@ -70,107 +71,64 @@ func NewEmailSender() (Sender, error) {
 	}
 }
 
-var getWelcomeEmailContent = func(name string, email string) (string, error) {
-	tpl, err := pongo2.FromFile("html/welcome_email.html")
+// renderTemplate loads and executes a pongo2 template without terminating the server on error.
+func renderTemplate(templatePath string, ctx pongo2.Context) (string, error) {
+	tpl, err := pongo2.FromFile(templatePath)
 	if err != nil {
-		log.Fatalf("Erreur lors de la lecture du template: %s", err)
+		log.Printf("Erreur lors de la lecture du template (%s): %v", templatePath, err)
+		return "", fmt.Errorf("erreur lors de la lecture du template %s: %w", templatePath, err)
 	}
-	ctx := pongo2.Context{
+
+	content, err := tpl.Execute(ctx)
+	if err != nil {
+		log.Printf("Erreur lors de l'exécution du template (%s): %v", templatePath, err)
+		return "", fmt.Errorf("erreur lors de l'exécution du template %s: %w", templatePath, err)
+	}
+
+	return content, nil
+}
+
+var getWelcomeEmailContent = func(name string, email string) (string, error) {
+	return renderTemplate("html/welcome_email.html", pongo2.Context{
 		"name":    name,
 		"email":   email,
 		"app_url": os.Getenv("APP_URL") + "/admin",
-	}
-
-	content, err := tpl.Execute(ctx)
-	if err != nil {
-		log.Fatalf("Erreur lors de l'exécution du template: %s", err)
-	}
-	return content, nil
+	})
 }
 
 var getNewPaymentLinkEmailContent = func(offer string, paymentLinkURL string) (string, error) {
-	tpl, err := pongo2.FromFile("html/new_payment_link.html")
-	if err != nil {
-		log.Fatalf("Erreur lors de la lecture du template: %s", err)
-	}
-	ctx := pongo2.Context{
+	return renderTemplate("html/new_payment_link.html", pongo2.Context{
 		"offer":            offer,
 		"payment_link_url": paymentLinkURL,
-	}
-
-	content, err := tpl.Execute(ctx)
-	if err != nil {
-		log.Fatalf("Erreur lors de l'exécution du template: %s", err)
-	}
-	return content, nil
+	})
 }
 
 var getNewLicenseActiveEmailContent = func(licenseLink string) (string, error) {
-	tpl, err := pongo2.FromFile("html/new_license_active.html")
-	if err != nil {
-		log.Fatalf("Erreur lors de la lecture du template: %s", err)
-	}
-	ctx := pongo2.Context{
+	return renderTemplate("html/new_license_active.html", pongo2.Context{
 		"license_link": licenseLink,
-	}
-
-	content, err := tpl.Execute(ctx)
-	if err != nil {
-		log.Fatalf("Erreur lors de l'exécution du template: %s", err)
-	}
-	return content, nil
+	})
 }
 
 var getResetPasswordEmailContent = func(resetLink string) (string, error) {
-	tpl, err := pongo2.FromFile("html/reset_password.html")
-	if err != nil {
-		log.Fatalf("Erreur lors de la lecture du template: %s", err)
-	}
-	ctx := pongo2.Context{
+	return renderTemplate("html/reset_password.html", pongo2.Context{
 		"reset_link": resetLink,
-	}
-
-	content, err := tpl.Execute(ctx)
-	if err != nil {
-		log.Fatalf("Erreur lors de l'exécution du template: %s", err)
-	}
-	return content, nil
+	})
 }
 
 var getNewProfileCreatedEmailContent = func(profileStoreID uuid.UUID, profileName string, profilePIN string) (string, error) {
-	tpl, err := pongo2.FromFile("html/new_profile_created.html")
-	if err != nil {
-		log.Fatalf("Erreur lors de la lecture du template: %s", err)
-	}
-	ctx := pongo2.Context{
+	return renderTemplate("html/new_profile_created.html", pongo2.Context{
 		"profile_store_id":    profileStoreID,
 		"profile_name":        profileName,
 		"profile_pin":         profilePIN,
 		"manage_profile_link": os.Getenv("APP_URL") + "/admin/shop/" + profileStoreID.String() + "/profils",
-	}
-
-	content, err := tpl.Execute(ctx)
-	if err != nil {
-		log.Fatalf("Erreur lors de l'exécution du template: %s", err)
-	}
-	return content, nil
+	})
 }
 
 var getNewStoreCreatedEmailContent = func(storeName string, storeID uuid.UUID) (string, error) {
-	tpl, err := pongo2.FromFile("html/new_store_created.html")
-	if err != nil {
-		log.Fatalf("Erreur lors de la lecture du template: %s", err)
-	}
-	ctx := pongo2.Context{
+	return renderTemplate("html/new_store_created.html", pongo2.Context{
 		"store_name": storeName,
 		"store_link": os.Getenv("APP_URL") + "/admin/shop/" + storeID.String() + "/dashboard",
-	}
-
-	content, err := tpl.Execute(ctx)
-	if err != nil {
-		log.Fatalf("Erreur lors de l'exécution du template: %s", err)
-	}
-	return content, nil
+	})
 }
 
 // Public wrapper functions that call the mockable variables

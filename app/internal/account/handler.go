@@ -26,9 +26,9 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 	{
 		accountRoutes.POST("", h.Create)                                       // POST /account
 		accountRoutes.POST("/login", h.Login)                                  // POST /account/login
-		accountRoutes.POST("/forgot-password", h.FogetPassword)                // POST /account/forgot-password
+		accountRoutes.POST("/forgot-password", h.ForgotPassword)               // POST /account/forgot-password
 		accountRoutes.POST("/token-password-check", h.TokenPasswordCheck)      // POST /account/token-password-check
-		accountRoutes.POST("/reset-forgot-password", h.ResetPasswordWithToken) // POST /account/reset-password
+		accountRoutes.POST("/reset-forgot-password", h.ResetPasswordWithToken) // POST /account/reset-forgot-password
 
 		protected := accountRoutes.Group("")
 		protected.Use(middleware.AccountAuthMiddleware())
@@ -110,7 +110,7 @@ func (h *Handler) Login(c *gin.Context) {
 	})
 }
 
-// FogetPassword permit to reset the password of an account by sending an email with a reset link
+// ForgotPassword permit to reset the password of an account by sending an email with a reset link
 // @Summary      Forgot password
 // @Description  Sends a password reset email to the account's email address.
 // @Tags         account
@@ -122,7 +122,7 @@ func (h *Handler) Login(c *gin.Context) {
 // @Failure      404  {object}  map[string]interface{}
 // @Failure      500  {object}  map[string]interface{}
 // @Router       /account/forgot-password [post]
-func (h *Handler) FogetPassword(c *gin.Context) {
+func (h *Handler) ForgotPassword(c *gin.Context) {
 	var input struct {
 		Email string `json:"email" binding:"required,email"`
 	}
@@ -162,7 +162,7 @@ func (h *Handler) TokenPasswordCheck(c *gin.Context) {
 
 	_, err := h.service.CheckResetToken(c.Request.Context(), token)
 	if err != nil {
-		if errors.Is(err, ErrAccountNotFound) {
+		if errors.Is(err, ErrInvalidResetToken) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "invalid or expired token"})
 			return
 		}
@@ -195,7 +195,7 @@ func (h *Handler) ResetPasswordWithToken(c *gin.Context) {
 
 	err := h.service.ResetPasswordWithToken(c.Request.Context(), input.Token, input.Password)
 	if err != nil {
-		if errors.Is(err, ErrAccountNotFound) {
+		if errors.Is(err, ErrInvalidResetToken) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid or expired token"})
 			return
 		}

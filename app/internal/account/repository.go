@@ -97,6 +97,14 @@ func (r *Repository) GetAccountIDByToken(ctx context.Context, token string) (uui
 	return accountID, nil
 }
 
-func (r *Repository) DeleteTokenFromCache(ctx context.Context, token string) error {
-	return r.cache.Del(ctx, token).Err()
+func (r *Repository) GetDelAccountIDByToken(ctx context.Context, token string) (uuid.UUID, error) {
+	accountIDStr, err := r.cache.GetDel(ctx, token).Result()
+	if err != nil {
+		return uuid.Nil, err
+	}
+	accountID, err := uuid.Parse(accountIDStr)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return accountID, nil
 }

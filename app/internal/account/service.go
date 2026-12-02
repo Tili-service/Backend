@@ -26,6 +26,7 @@ var (
 	ErrAccountNotFound       = errors.New("account not found")
 	ErrEmailExists           = errors.New("email already exists")
 	ErrInvalidPassword       = errors.New("invalid password")
+	ErrInvalidResetToken     = errors.New("invalid or expired token")
 	TTL_PASSWORD_Token_Redis = 15 * time.Minute
 )
 
@@ -155,28 +156,42 @@ func (s *Service) CheckResetToken(ctx context.Context, tokenString string) (uuid
 	accountID, err := s.repo.GetAccountIDByToken(ctx, hashedToken)
 	if err != nil {
 		if errors.Is(err, redis.Nil) {
-			return uuid.Nil, errors.New("invalid or expired token")
+			return uuid.Nil, ErrInvalidResetToken
 		}
-		return uuid.Nil, err
+		return uuid.Nil, fmt.Errorf("failed to get reset token from cache: %w", err)
+	}
+
+	return accountID, nil
+}
+
+func (s *Service) CheckDelResetToken(ctx context.Context, tokenString string) (uuid.UUID, error) {
+	hashedToken := token.HashToken(tokenString)
+
+	accountID, err := s.repo.GetDelAccountIDByToken(ctx, hashedToken)
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return uuid.Nil, ErrInvalidResetToken
+		}
+		return uuid.Nil, fmt.Errorf("failed to consume reset token from cache: %w", err)
 	}
 
 	return accountID, nil
 }
 
 func (s *Service) ResetPasswordWithToken(ctx context.Context, tokenString string, newPassword string) error {
-	accountID, err := s.CheckResetToken(ctx, tokenString)
+	accountID, err := s.CheckDelResetToken(ctx, tokenString)
 	if err != nil {
 		return err
 	}
 
 	hashed, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to hash password: %w", err)
 	}
 
 	err = s.repo.UpdatePassword(ctx, accountID, string(hashed))
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to update password: %w", err)
 	}
 
 	return nil

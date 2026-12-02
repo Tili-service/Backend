@@ -1,6 +1,9 @@
 package token
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"strings"
@@ -51,6 +54,19 @@ func CreateAccountToken(accountID uuid.UUID, name, email string, customerID stri
 		return "", fmt.Errorf("failed to sign account token: %w", err)
 	}
 	return tokenString, nil
+}
+
+func GenerateResetToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("failed to generate random bytes: %w", err)
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func HashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }
 
 func ValidateAccountToken(tokenString string) (AccountClaims, error) {

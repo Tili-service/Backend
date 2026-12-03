@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -48,27 +49,32 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 	oauthRoutes.GET("/refresh", h.RefreshToken)   // GET /oauth/refresh
 }
 
+func isSecure() bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(os.Getenv("BACKEND_URL"))), "https://")
+}
+
+func setCookie(c *gin.Context, name, value string, maxAge int) {
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(name, value, maxAge, "/", "", isSecure(), true)
+}
+
 func generateStateOauthCookie(c *gin.Context) string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	state := base64.URLEncoding.EncodeToString(b)
-
-	// Paramètres du cookie : name, value, maxAge (en secondes), path, domain, secure, httpOnly
-	// ATTENTION : 'secure' est à 'false' pour localhost. À passer absolument à 'true' en production (HTTPS) !
-	c.SetCookie("oauthstate", state, 3600, "/", "localhost", false, true)
-
+	setCookie(c, "oauthstate", state, 3600)
 	return state
 }
 
-func setOAuthContextCookies(c *gin.Context, accountID uuid.UUID, storeID uuid.UUID) {
-	c.SetCookie("oauthaccount", accountID.String(), 3600, "/", "localhost", false, true)
-	c.SetCookie("oauthstore", storeID.String(), 3600, "/", "localhost", false, true)
+func setOAuthContextCookies(c *gin.Context, accountID, storeID uuid.UUID) {
+	setCookie(c, "oauthaccount", accountID.String(), 3600)
+	setCookie(c, "oauthstore", storeID.String(), 3600)
 }
 
 func clearOAuthCookies(c *gin.Context) {
-	c.SetCookie("oauthstate", "", -1, "/", "localhost", false, true)
-	c.SetCookie("oauthaccount", "", -1, "/", "localhost", false, true)
-	c.SetCookie("oauthstore", "", -1, "/", "localhost", false, true)
+	for _, n := range []string{"oauthstate", "oauthaccount", "oauthstore"} {
+		setCookie(c, n, "", -1)
+	}
 }
 
 // login initiates the OAuth flow by redirecting the user to the SumUp authorization page

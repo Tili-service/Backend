@@ -14,19 +14,27 @@ import (
 )
 
 type Handler struct {
-	service *Service
+	service                   *Service
+	forgotPasswordMiddlewares []gin.HandlerFunc
 }
 
-func NewHandler(service *Service) *Handler {
-	return &Handler{service: service}
+func NewHandler(service *Service, forgotPasswordMiddlewares ...gin.HandlerFunc) *Handler {
+	return &Handler{
+		service:                   service,
+		forgotPasswordMiddlewares: forgotPasswordMiddlewares,
+	}
 }
 
 func (h *Handler) RegisterRoutes(router *gin.Engine) {
 	accountRoutes := router.Group("/account")
 	{
-		accountRoutes.POST("", h.Create)                                       // POST /account
-		accountRoutes.POST("/login", h.Login)                                  // POST /account/login
-		accountRoutes.POST("/forgot-password", h.ForgotPassword)               // POST /account/forgot-password
+		accountRoutes.POST("", h.Create)      // POST /account
+		accountRoutes.POST("/login", h.Login) // POST /account/login
+
+		forgotPasswordHandlers := append([]gin.HandlerFunc{}, h.forgotPasswordMiddlewares...)
+		forgotPasswordHandlers = append(forgotPasswordHandlers, h.ForgotPassword)
+		accountRoutes.POST("/forgot-password", forgotPasswordHandlers...) // POST /account/forgot-password
+
 		accountRoutes.POST("/token-password-check", h.TokenPasswordCheck)      // POST /account/token-password-check
 		accountRoutes.POST("/reset-forgot-password", h.ResetPasswordWithToken) // POST /account/reset-forgot-password
 
@@ -120,6 +128,7 @@ func (h *Handler) Login(c *gin.Context) {
 // @Success      200  {object}  map[string]interface{}
 // @Failure      400  {object}  map[string]interface{}
 // @Failure      404  {object}  map[string]interface{}
+// @Failure      429  {object}  map[string]interface{}
 // @Failure      500  {object}  map[string]interface{}
 // @Router       /account/forgot-password [post]
 func (h *Handler) ForgotPassword(c *gin.Context) {

@@ -19,6 +19,7 @@ import (
 	"github.com/uptrace/bun/dialect/pgdialect"
 	"golang.org/x/crypto/bcrypt"
 
+	"tili/app/internal/middleware"
 	"tili/app/internal/profile"
 	"tili/app/internal/store"
 	"tili/app/pkg/db"
@@ -332,5 +333,45 @@ func TestHandler_ResetPassword_Success(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), "password updated successfully")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestHandler_ForgotPassword_IPCooldown(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	bunDB, mock := setupTestDB(t)
+	defer bunDB.Close()
+
+	mockDbObj := &db.Db{DB: bunDB}
+	repo := NewRepository(mockDbObj)
+	service := NewService(
+		repo,
+		store.NewService(store.NewRepository(mockDbObj)),
+		profile.NewService(profile.NewRepository(mockDbObj)),
+		&MockLicenseDeleter{},
+		&MockEmailSender{},
+	)
+	handler := NewHandler(service, middleware.IPCooldownMiddleware(nil, "forgot_password_ip", 60*time.Second))
+
+	router := gin.New()
+	handler.RegisterRoutes(router)
+
+	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(email = .+\)$`).
+		WillReturnError(sql.ErrNoRows)
+
+	req1 := httptest.NewRequest(http.MethodPost, "/account/forgot-password", bytes.NewBufferString(`{"email":"unknown@example.com"}`))
+	req1.Header.Set("Content-Type", "application/json")
+	req1.RemoteAddr = "198.51.100.42:1234"
+	w1 := httptest.NewRecorder()
+	router.ServeHTTP(w1, req1)
+	assert.Equal(t, http.StatusOK, w1.Code)
+
+	// Same IP with a different email must still be rate-limited.
+	req2 := httptest.NewRequest(http.MethodPost, "/account/forgot-password", bytes.NewBufferString(`{"email":"other@example.com"}`))
+	req2.Header.Set("Content-Type", "application/json")
+	req2.RemoteAddr = "198.51.100.42:5678"
+	w2 := httptest.NewRecorder()
+	router.ServeHTTP(w2, req2)
+	assert.Equal(t, http.StatusTooManyRequests, w2.Code)
+	assert.NotEmpty(t, w2.Header().Get("Retry-After"))
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

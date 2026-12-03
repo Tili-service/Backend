@@ -9,6 +9,7 @@ import (
 	"tili/app/internal/categorie"
 	"tili/app/internal/item"
 	"tili/app/internal/license"
+	"tili/app/internal/middleware"
 	"tili/app/internal/oauth"
 	"tili/app/internal/payementmethod"
 	"tili/app/internal/profile"
@@ -25,6 +26,7 @@ import (
 	"github.com/stripe/stripe-go/v84"
 
 	"context"
+	"time"
 
 	swaggerfiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -119,7 +121,8 @@ func main() {
 	licenseHandler := license.NewHandler(licenseService)
 
 	accountService := account.NewService(accountRepo, storeService, profileService, licenseService, emailClient)
-	accountHandler := account.NewHandler(accountService)
+	forgotPasswordCooldown := middleware.IPCooldownMiddleware(redisClient, "forgot_password_ip", time.Minute)
+	accountHandler := account.NewHandler(accountService, forgotPasswordCooldown)
 
 	catalogRepo := catalog.NewRepository(db, redisClient)
 	catalogService := catalog.NewService(catalogRepo)

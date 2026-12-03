@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -58,7 +59,9 @@ func (s *Service) Create(ctx context.Context, input RegistrationInput) (*Account
 		return nil, err
 	}
 
-	_, err = s.repo.FindByEmail(ctx, input.Email)
+	normalizedEmail := strings.ToLower(strings.TrimSpace(input.Email))
+
+	_, err = s.repo.FindByEmail(ctx, normalizedEmail)
 	if err == nil {
 		return nil, ErrEmailExists
 	}
@@ -68,7 +71,7 @@ func (s *Service) Create(ctx context.Context, input RegistrationInput) (*Account
 
 	params := &stripe.CustomerParams{
 		Name:  stripe.String(input.Name),
-		Email: stripe.String(input.Email),
+		Email: stripe.String(normalizedEmail),
 	}
 
 	c, err := customer.New(params)
@@ -76,21 +79,20 @@ func (s *Service) Create(ctx context.Context, input RegistrationInput) (*Account
 		return nil, fmt.Errorf("erreur lors de la création du client Stripe: %w", err)
 	}
 	acc := &Account{
-		Email:            input.Email,
+		Email:            normalizedEmail,
 		Password:         string(hashed),
 		Name:             input.Name,
 		StripeCustomerID: c.ID,
 	}
 	err = s.repo.Create(ctx, acc)
-
 	if err != nil {
 		return nil, fmt.Errorf("erreur lors de l'initialisation du client SMTP: %w", err)
 	}
-	content, err := email.GetWelcomeEmailContent(input.Name, input.Email)
+	content, err := email.GetWelcomeEmailContent(input.Name, normalizedEmail)
 	if err != nil {
 		return nil, fmt.Errorf("erreur lors de la génération du contenu de l'email: %w", err)
 	}
-	err = s.emailClient.SendEmail(input.Email, "Bienvenue chez Tili !", content)
+	err = s.emailClient.SendEmail(normalizedEmail, "Bienvenue chez Tili !", content)
 	if err != nil {
 		return nil, fmt.Errorf("erreur lors de l'envoi de l'email de bienvenue: %w", err)
 	}
@@ -98,7 +100,9 @@ func (s *Service) Create(ctx context.Context, input RegistrationInput) (*Account
 }
 
 func (s *Service) Login(ctx context.Context, input LoginInput) (*Account, []store.Store, error) {
-	acc, err := s.repo.FindByEmail(ctx, input.Email)
+	normalizedEmail := strings.ToLower(strings.TrimSpace(input.Email))
+
+	acc, err := s.repo.FindByEmail(ctx, normalizedEmail)
 	if err != nil {
 		return nil, nil, errors.New("invalid email or password")
 	}
@@ -116,7 +120,10 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (*Account, []stor
 }
 
 func (s *Service) ForgotPassword(ctx context.Context, email_addr string) error {
-	acc, err := s.repo.FindByEmail(ctx, email_addr)
+
+	normalizedEmail := strings.ToLower(strings.TrimSpace(email_addr))
+
+	acc, err := s.repo.FindByEmail(ctx, normalizedEmail)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -235,6 +242,7 @@ func (s *Service) FullDelete(ctx context.Context, id uuid.UUID) error {
 }
 
 func (s *Service) Update(ctx context.Context, id uuid.UUID, input UpdateAccountInput) (*Account, error) {
+	
 	acc, err := s.repo.FindByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -246,7 +254,8 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, input UpdateAccountI
 		acc.Name = *input.Name
 	}
 	if input.Email != nil {
-		acc.Email = *input.Email
+		normalizedEmail := strings.ToLower(strings.TrimSpace(*input.Email))
+		acc.Email = normalizedEmail
 	}
 	return s.repo.Update(ctx, acc)
 }

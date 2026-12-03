@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"strings"
 	"time"
@@ -24,11 +25,11 @@ import (
 )
 
 var (
-	ErrAccountNotFound       = errors.New("account not found")
-	ErrEmailExists           = errors.New("email already exists")
-	ErrInvalidPassword       = errors.New("invalid password")
-	ErrInvalidResetToken     = errors.New("invalid or expired token")
-	TTL_PASSWORD_Token_Redis = 15 * time.Minute
+	ErrAccountNotFound    = errors.New("account not found")
+	ErrEmailExists        = errors.New("email already exists")
+	ErrInvalidPassword    = errors.New("invalid password")
+	ErrInvalidResetToken  = errors.New("invalid or expired token")
+	passwordResetTokenTTL = 15 * time.Minute
 )
 
 type LicenseDeleter interface {
@@ -54,14 +55,10 @@ func NewService(repo *Repository, storeService *store.Service, profileService *p
 }
 
 func (s *Service) Create(ctx context.Context, input RegistrationInput) (*Account, error) {
-	hashed, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
-	if err != nil {
-		return nil, err
-	}
-
 	normalizedEmail := strings.ToLower(strings.TrimSpace(input.Email))
+	trimmedName := strings.TrimSpace(input.Name)
 
-	_, err = s.repo.FindByEmail(ctx, normalizedEmail)
+	_, err := s.repo.FindByEmail(ctx, normalizedEmail)
 	if err == nil {
 		return nil, ErrEmailExists
 	}
@@ -69,9 +66,15 @@ func (s *Service) Create(ctx context.Context, input RegistrationInput) (*Account
 		return nil, err
 	}
 
+	hashed, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, err
+	}
+
 	params := &stripe.CustomerParams{
-		Name:  stripe.String(input.Name),
-		Email: stripe.String(normalizedEmail),
+		Params: stripe.Params{Context: ctx},
+		Name:   stripe.String(trimmedName),
+		Email:  stripe.String(normalizedEmail),
 	}
 
 	c, err := customer.New(params)
@@ -81,22 +84,37 @@ func (s *Service) Create(ctx context.Context, input RegistrationInput) (*Account
 	acc := &Account{
 		Email:            normalizedEmail,
 		Password:         string(hashed),
-		Name:             input.Name,
+		Name:             trimmedName,
 		StripeCustomerID: c.ID,
 	}
 	err = s.repo.Create(ctx, acc)
 	if err != nil {
-		return nil, fmt.Errorf("erreur lors de l'initialisation du client SMTP: %w", err)
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if _, delErr := customer.Del(c.ID, &stripe.CustomerParams{
+			Params: stripe.Params{Context: cleanupCtx},
+		}); delErr != nil {
+			log.Printf("Warning: failed to delete orphan Stripe customer %s: %v", c.ID, delErr)
+		}
+		return nil, fmt.Errorf("erreur lors de la création du compte: %w", err)
 	}
-	content, err := email.GetWelcomeEmailContent(input.Name, normalizedEmail)
-	if err != nil {
-		return nil, fmt.Errorf("erreur lors de la génération du contenu de l'email: %w", err)
+
+	if s.emailClient != nil {
+		go s.sendWelcomeEmail(trimmedName, normalizedEmail)
 	}
-	err = s.emailClient.SendEmail(normalizedEmail, "Bienvenue chez Tili !", content)
-	if err != nil {
-		return nil, fmt.Errorf("erreur lors de l'envoi de l'email de bienvenue: %w", err)
-	}
+
 	return acc, nil
+}
+
+func (s *Service) sendWelcomeEmail(name, recipientEmail string) {
+	content, err := email.GetWelcomeEmailContent(name, recipientEmail)
+	if err != nil {
+		log.Printf("Warning: erreur lors de la génération de l'email de bienvenue: %v", err)
+		return
+	}
+	if err := s.emailClient.SendEmail(recipientEmail, "Bienvenue chez Tili !", content); err != nil {
+		log.Printf("Warning: erreur lors de l'envoi de l'email de bienvenue: %v", err)
+	}
 }
 
 func (s *Service) Login(ctx context.Context, input LoginInput) (*Account, []store.Store, error) {
@@ -119,9 +137,8 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (*Account, []stor
 	return acc, stores, nil
 }
 
-func (s *Service) ForgotPassword(ctx context.Context, email_addr string) error {
-
-	normalizedEmail := strings.ToLower(strings.TrimSpace(email_addr))
+func (s *Service) ForgotPassword(ctx context.Context, emailAddr string) error {
+	normalizedEmail := strings.ToLower(strings.TrimSpace(emailAddr))
 
 	acc, err := s.repo.FindByEmail(ctx, normalizedEmail)
 	if err != nil {
@@ -131,19 +148,19 @@ func (s *Service) ForgotPassword(ctx context.Context, email_addr string) error {
 		return err
 	}
 
-	gen_token, err := token.GenerateResetToken()
+	rawToken, err := token.GenerateResetToken()
 	if err != nil {
 		return err
 	}
 
-	hashedToken := token.HashToken(gen_token)
+	hashedToken := token.HashToken(rawToken)
 
-	err = s.repo.AddTokenInCache(ctx, hashedToken, acc.AccountID, TTL_PASSWORD_Token_Redis)
+	err = s.repo.AddTokenInCache(ctx, hashedToken, acc.AccountID, passwordResetTokenTTL)
 	if err != nil {
 		return fmt.Errorf("error saving reset token in cache: %w", err)
 	}
 	frontendURL := os.Getenv("APP_URL")
-	resetLink := fmt.Sprintf("%s/reset-password?token=%s", frontendURL, gen_token)
+	resetLink := fmt.Sprintf("%s/reset-password?token=%s", frontendURL, rawToken)
 	content, err := email.GetResetPasswordEmailContent(resetLink)
 	if err != nil {
 		return fmt.Errorf("error generating email content: %w", err)
@@ -242,7 +259,6 @@ func (s *Service) FullDelete(ctx context.Context, id uuid.UUID) error {
 }
 
 func (s *Service) Update(ctx context.Context, id uuid.UUID, input UpdateAccountInput) (*Account, error) {
-	
 	acc, err := s.repo.FindByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -251,10 +267,19 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, input UpdateAccountI
 		return nil, err
 	}
 	if input.Name != nil {
-		acc.Name = *input.Name
+		acc.Name = strings.TrimSpace(*input.Name)
 	}
 	if input.Email != nil {
 		normalizedEmail := strings.ToLower(strings.TrimSpace(*input.Email))
+		if normalizedEmail != acc.Email {
+			existing, err := s.repo.FindByEmail(ctx, normalizedEmail)
+			if err == nil && existing.AccountID != acc.AccountID {
+				return nil, ErrEmailExists
+			}
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+		}
 		acc.Email = normalizedEmail
 	}
 	return s.repo.Update(ctx, acc)

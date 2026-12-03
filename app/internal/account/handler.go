@@ -2,6 +2,7 @@ package account
 
 import (
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -13,11 +14,15 @@ import (
 )
 
 type Handler struct {
-	service *Service
+	service                   *Service
+	forgotPasswordMiddlewares []gin.HandlerFunc
 }
 
-func NewHandler(service *Service) *Handler {
-	return &Handler{service: service}
+func NewHandler(service *Service, forgotPasswordMiddlewares ...gin.HandlerFunc) *Handler {
+	return &Handler{
+		service:                   service,
+		forgotPasswordMiddlewares: forgotPasswordMiddlewares,
+	}
 }
 
 func (h *Handler) RegisterRoutes(router *gin.Engine) {
@@ -25,6 +30,13 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 	{
 		accountRoutes.POST("", h.Create)      // POST /account
 		accountRoutes.POST("/login", h.Login) // POST /account/login
+
+		forgotPasswordHandlers := append([]gin.HandlerFunc{}, h.forgotPasswordMiddlewares...)
+		forgotPasswordHandlers = append(forgotPasswordHandlers, h.ForgotPassword)
+		accountRoutes.POST("/forgot-password", forgotPasswordHandlers...) // POST /account/forgot-password
+
+		accountRoutes.POST("/token-password-check", h.TokenPasswordCheck)      // POST /account/token-password-check
+		accountRoutes.POST("/reset-forgot-password", h.ResetPasswordWithToken) // POST /account/reset-forgot-password
 
 		protected := accountRoutes.Group("")
 		protected.Use(middleware.AccountAuthMiddleware())
@@ -106,6 +118,112 @@ func (h *Handler) Login(c *gin.Context) {
 	})
 }
 
+// ForgotPassword permit to reset the password of an account by sending an email with a reset link
+// @Summary      Forgot password
+// @Description  Sends a password reset email to the account's email address.
+// @Tags         account
+// @Accept       json
+// @Produce      json
+// @Param        body body      ResetPasswordTokenInput true "Password reset request payload"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]interface{}
+// @Failure      404  {object}  map[string]interface{}
+// @Failure      429  {object}  map[string]interface{}
+// @Failure      500  {object}  map[string]interface{}
+// @Router       /account/forgot-password [post]
+func (h *Handler) ForgotPassword(c *gin.Context) {
+	var input struct {
+		Email string `json:"email" binding:"required,email"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	err := h.service.ForgotPassword(c.Request.Context(), input.Email)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		log.Printf("Error when sending token: %v", err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "password reset email sent"})
+}
+
+// TokenPasswordCheck checks if a password reset token is valid
+// @Summary      Check password reset token
+// @Description  Validates a password reset token and returns the associated account ID if valid.
+// @Tags         account
+// @Accept       json
+// @Produce      json
+// @Param        token body ResetPasswordTokenCheckInput true "Password reset token"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]interface{}
+// @Failure      404  {object}  map[string]interface{}
+// @Failure      500  {object}  map[string]interface{}
+// @Router       /account/token-password-check [post]
+func (h *Handler) TokenPasswordCheck(c *gin.Context) {
+	var input struct {
+		Token string `json:"token" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	token := input.Token
+	if token == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "token is required"})
+		return
+	}
+
+	_, err := h.service.CheckResetToken(c.Request.Context(), token)
+	if err != nil {
+		if errors.Is(err, ErrInvalidResetToken) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "invalid or expired token"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		log.Printf("Error when checking token: %v", err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"status": "valid"})
+}
+
+// ResetPasswordWithToken changes the password of the account using the provided reset token
+// @Summary      Reset password
+// @Description  Resets the account password using a valid reset token.
+// @Tags         account
+// @Accept       json
+// @Produce      json
+// @Param        body body      ResetPasswordInputWithToken true "Password reset payload with token"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]interface{}
+// @Failure      404  {object}  map[string]interface{}
+// @Failure      500  {object}  map[string]interface{}
+// @Router       /account/reset-forgot-password [post]
+func (h *Handler) ResetPasswordWithToken(c *gin.Context) {
+	var input ResetPasswordInputWithToken
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	err := h.service.ResetPasswordWithToken(c.Request.Context(), input.Token, input.Password)
+	if err != nil {
+		if errors.Is(err, ErrInvalidResetToken) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid or expired token"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		log.Printf("Error resetting password with token: %v", err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "password reset successfully"})
+}
+
 // GetAccount retrieves the current account information
 // @Summary      Get current account
 // @Description  Retrieves the account information of the currently authenticated user.
@@ -177,6 +295,7 @@ func (h *Handler) Delete(c *gin.Context) {
 // @Success      200  {object}  Account
 // @Failure      400  {object}  map[string]interface{}
 // @Failure      404  {object}  map[string]interface{}
+// @Failure      409  {object}  map[string]interface{}
 // @Failure      500  {object}  map[string]interface{}
 // @Router       /account [put]
 func (h *Handler) Update(c *gin.Context) {
@@ -194,6 +313,10 @@ func (h *Handler) Update(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, ErrAccountNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			return
+		}
+		if errors.Is(err, ErrEmailExists) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})

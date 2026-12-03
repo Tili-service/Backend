@@ -19,6 +19,7 @@ import (
 	"github.com/uptrace/bun/dialect/pgdialect"
 	"golang.org/x/crypto/bcrypt"
 
+	"tili/app/internal/middleware"
 	"tili/app/internal/profile"
 	"tili/app/internal/store"
 	"tili/app/pkg/db"
@@ -102,6 +103,8 @@ func TestHandler_Update(t *testing.T) {
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).WillReturnRows(rows)
 
+	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(email = .+\)$`).WillReturnError(sql.ErrNoRows)
+
 	mock.ExpectExec(regexp.QuoteMeta(`UPDATE "account" AS "a"`)).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	updateData := gin.H{"name": "New Name", "email": "new@example.com"}
@@ -115,6 +118,29 @@ func TestHandler_Update(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), "New Name")
 	assert.Contains(t, w.Body.String(), "new@example.com")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestHandler_Update_EmailExists(t *testing.T) {
+	router, mock, _ := setupTestEnv(t)
+
+	currentRows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "created_at"}).
+		AddRow("00000000-0000-0000-0000-000000000001", "old@example.com", "Old Name", "pwd", "cus_123", time.Now())
+	otherRows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "created_at"}).
+		AddRow("00000000-0000-0000-0000-000000000002", "taken@example.com", "Other User", "pwd", "cus_456", time.Now())
+
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).WillReturnRows(currentRows)
+	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(email = .+\)$`).WillReturnRows(otherRows)
+
+	updateData := gin.H{"email": "taken@example.com"}
+	jsonData, _ := json.Marshal(updateData)
+
+	req, _ := http.NewRequest("PUT", "/account", bytes.NewBuffer(jsonData))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusConflict, w.Code)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -332,5 +358,45 @@ func TestHandler_ResetPassword_Success(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), "password updated successfully")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestHandler_ForgotPassword_IPCooldown(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	bunDB, mock := setupTestDB(t)
+	defer bunDB.Close()
+
+	mockDbObj := &db.Db{DB: bunDB}
+	repo := NewRepository(mockDbObj)
+	service := NewService(
+		repo,
+		store.NewService(store.NewRepository(mockDbObj)),
+		profile.NewService(profile.NewRepository(mockDbObj)),
+		&MockLicenseDeleter{},
+		&MockEmailSender{},
+	)
+	handler := NewHandler(service, middleware.IPCooldownMiddleware(nil, "forgot_password_ip", 60*time.Second))
+
+	router := gin.New()
+	handler.RegisterRoutes(router)
+
+	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(email = .+\)$`).
+		WillReturnError(sql.ErrNoRows)
+
+	req1 := httptest.NewRequest(http.MethodPost, "/account/forgot-password", bytes.NewBufferString(`{"email":"unknown@example.com"}`))
+	req1.Header.Set("Content-Type", "application/json")
+	req1.RemoteAddr = "198.51.100.42:1234"
+	w1 := httptest.NewRecorder()
+	router.ServeHTTP(w1, req1)
+	assert.Equal(t, http.StatusOK, w1.Code)
+
+	// Same IP with a different email must still be rate-limited.
+	req2 := httptest.NewRequest(http.MethodPost, "/account/forgot-password", bytes.NewBufferString(`{"email":"other@example.com"}`))
+	req2.Header.Set("Content-Type", "application/json")
+	req2.RemoteAddr = "198.51.100.42:5678"
+	w2 := httptest.NewRecorder()
+	router.ServeHTTP(w2, req2)
+	assert.Equal(t, http.StatusTooManyRequests, w2.Code)
+	assert.NotEmpty(t, w2.Header().Get("Retry-After"))
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

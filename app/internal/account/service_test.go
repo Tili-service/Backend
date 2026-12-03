@@ -263,3 +263,52 @@ func TestServiceResetPassword_Success(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestServiceUpdate_TrimsNameAndAllowsSameEmail(t *testing.T) {
+	svc, mock, cleanup := setupAccountService(t, nil)
+	defer cleanup()
+
+	testID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	rows := sqlmock.NewRows([]string{"account_id", "email", "password", "name", "stripe_customer_id", "created_at"}).
+		AddRow(testID, "same@example.com", "hash", "Old Name", "cus_1", time.Now())
+	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(account_id = .+\)$`).
+		WillReturnRows(rows)
+	mock.ExpectExec(`^UPDATE "account" AS "a" SET`).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	name := "  Trimmed Name  "
+	sameEmail := "  SAME@Example.com "
+	acc, err := svc.Update(context.Background(), testID, UpdateAccountInput{
+		Name:  &name,
+		Email: &sameEmail,
+	})
+
+	assert.NoError(t, err)
+	assert.Equal(t, "Trimmed Name", acc.Name)
+	assert.Equal(t, "same@example.com", acc.Email)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestServiceUpdate_EmailExists(t *testing.T) {
+	svc, mock, cleanup := setupAccountService(t, nil)
+	defer cleanup()
+
+	testID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	otherID := uuid.MustParse("00000000-0000-0000-0000-000000000002")
+
+	currentRows := sqlmock.NewRows([]string{"account_id", "email", "password", "name", "stripe_customer_id", "created_at"}).
+		AddRow(testID, "a@a.com", "hash", "A", "cus_1", time.Now())
+	otherRows := sqlmock.NewRows([]string{"account_id", "email", "password", "name", "stripe_customer_id", "created_at"}).
+		AddRow(otherID, "taken@a.com", "hash", "B", "cus_2", time.Now())
+
+	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(account_id = .+\)$`).
+		WillReturnRows(currentRows)
+	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(email = .+\)$`).
+		WillReturnRows(otherRows)
+
+	takenEmail := "TAKEN@a.com"
+	_, err := svc.Update(context.Background(), testID, UpdateAccountInput{Email: &takenEmail})
+
+	assert.ErrorIs(t, err, ErrEmailExists)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}

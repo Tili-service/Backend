@@ -294,12 +294,10 @@ func (h *Handler) UpdatePassword(c *gin.Context) {
 		return
 	}
 
-	accessToken, refreshToken, err := h.service.GenerateTokens(c.Request.Context(), accountID)
+	tokens, err := h.service.GenerateTokens(c.Request.Context(), accountID)
 
-	// TODO(NOA): Implementer la generation d'un nouveau token & refresh token
 	c.JSON(http.StatusOK, UpdatePasswordResponse{
-		Message:      "password updated successfully",
-		AccessToken:  accessToken,
-		RefreshToken: refreshToken,
+		Message:        "password updated successfully",
+		TokensResponse: tokens,
 	})
 }

@@ -5,6 +5,11 @@ import (
 	"github.com/google/uuid"
 )
 
+type TokensResponse struct {
+	AccessToken  string `json:"accessToken"`
+	RefreshToken string `json:"refreshToken"`
+}
+
 type JWTAccountClaims struct {
 	jwt.RegisteredClaims
 	AccountID    uuid.UUID `json:"accountID"`

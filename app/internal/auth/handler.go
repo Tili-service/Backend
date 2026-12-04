@@ -34,7 +34,7 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 // @Accept       json
 // @Produce      json
 // @Param        body body      RegistrationInput true "Account registration payload"
-// @Success      201  {object}  TokensResponse
+// @Success      201  {object}  token.TokensResponse
 // @Failure      400  {object}  ErrorResponse
 // @Failure      409  {object}  ErrorResponse
 // @Failure      500  {object}  ErrorResponse
@@ -67,7 +67,7 @@ func (h *Handler) Register(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        body body      LoginInput true "Login payload"
-// @Success      200  {object}  TokensResponse
+// @Success      200  {object}  token.TokensResponse
 // @Failure      400  {object}  ErrorResponse
 // @Failure      401  {object}  ErrorResponse
 // @Failure      500  {object}  ErrorResponse
@@ -100,7 +100,7 @@ func (h *Handler) Login(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        body body      RefreshInput true "Refresh token payload"
-// @Success      200  {object}  TokensResponse
+// @Success      200  {object}  token.TokensResponse
 // @Failure      401  {object}  ErrorResponse
 // @Failure      500  {object}  ErrorResponse
 // @Router       /auth/refresh [post]

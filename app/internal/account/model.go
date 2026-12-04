@@ -1,6 +1,7 @@
 package account
 
 import (
+	"tili/app/internal/token"
 	"time"
 
 	"github.com/google/uuid"
@@ -41,9 +42,8 @@ type UpdatePasswordInput struct {
 }
 
 type UpdatePasswordResponse struct {
-	Message      string `json:"message" example:"password updated successfully"`
-	AccessToken  string `json:"access_token"`
-	RefreshToken string `json:"refresh_token"`
+	Message              string `json:"message" example:"password updated successfully"`
+	token.TokensResponse `json:",inline"`
 }
 
 type ResetPasswordTokenInput struct {

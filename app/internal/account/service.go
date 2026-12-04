@@ -143,23 +143,23 @@ func (s *Service) ResetPasswordWithToken(ctx context.Context, tokenString string
 	return nil
 }
 
-func (s *Service) GenerateTokens(ctx context.Context, accountID uuid.UUID) (string, string, error) {
+func (s *Service) GenerateTokens(ctx context.Context, accountID uuid.UUID) (token.TokensResponse, error) {
 	acc, err := s.repo.FindByID(ctx, accountID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return "", "", ErrAccountNotFound
+			return token.TokensResponse{}, ErrAccountNotFound
 		}
-		return "", "", err
+		return token.TokensResponse{}, err
 	}
 
 	accessToken, err := token.CreateAccountToken(acc.AccountID, acc.Name, acc.Email, acc.StripeCustomerID, acc.TokenVersion)
 	if err != nil {
-		return "", "", fmt.Errorf("failed to create access token: %w", err)
+		return token.TokensResponse{}, fmt.Errorf("failed to create access token: %w", err)
 	}
 
 	refreshToken, err := token.GenerateRandomToken()
 	if err != nil {
-		return "", "", fmt.Errorf("failed to generate refresh token: %w", err)
+		return token.TokensResponse{}, fmt.Errorf("failed to generate refresh token: %w", err)
 	}
 
 	hashedRefreshToken := token.HashToken(refreshToken)
@@ -173,10 +173,13 @@ func (s *Service) GenerateTokens(ctx context.Context, accountID uuid.UUID) (stri
 
 	err = s.repo.AddRefreshToken(ctx, refreshTokenRecord)
 	if err != nil {
-		return "", "", fmt.Errorf("failed to store refresh token in db: %w", err)
+		return token.TokensResponse{}, fmt.Errorf("failed to store refresh token in db: %w", err)
 	}
 
-	return accessToken, refreshToken, nil
+	return token.TokensResponse{
+		AccessToken:  accessToken,
+		RefreshToken: refreshToken,
+	}, nil
 }
 
 func (s *Service) Exists(ctx context.Context, accountID uuid.UUID) (bool, error) {

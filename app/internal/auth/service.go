@@ -140,40 +140,33 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (token.TokensResp
 func (s *Service) RefreshTokens(ctx context.Context, refreshToken string) (token.TokensResponse, error) {
 	hashedToken := token.HashToken(refreshToken)
 
-	rt, err := s.repo.FindByRefreshTokenHash(ctx, hashedToken)
+	rt, err := s.repo.ConsumeRefreshToken(ctx, hashedToken)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return token.TokensResponse{}, ErrInvalidToken
 		}
-		return token.TokensResponse{}, fmt.Errorf("failed to find refresh token: %w", err)
+		return token.TokensResponse{}, fmt.Errorf("failed to consume refresh token: %w", err)
 	}
 
 	if time.Now().After(rt.ExpiresAt) {
-		_ = s.repo.DeleteRefreshToken(ctx, rt)
 		return token.TokensResponse{}, ErrInvalidToken
 	}
 
 	acc, err := s.accountService.GetByID(ctx, rt.AccountID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			_ = s.repo.DeleteRefreshToken(ctx, rt)
 			return token.TokensResponse{}, ErrInvalidToken
 		}
 		return token.TokensResponse{}, fmt.Errorf("failed to get account: %w", err)
 	}
 
 	if acc.TokenVersion != rt.TokenVersion {
-		_ = s.repo.DeleteRefreshToken(ctx, rt)
 		return token.TokensResponse{}, ErrInvalidToken
 	}
 
 	tokens, err := s.accountService.GenerateTokens(ctx, rt.AccountID)
 	if err != nil {
 		return token.TokensResponse{}, fmt.Errorf("failed to generate tokens: %w", err)
-	}
-
-	if err := s.repo.DeleteRefreshToken(ctx, rt); err != nil {
-		return token.TokensResponse{}, fmt.Errorf("failed to delete old refresh token: %w", err)
 	}
 
 	return tokens, nil

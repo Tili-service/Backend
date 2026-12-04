@@ -47,11 +47,12 @@ func (r *Repository) FindByEmail(ctx context.Context, email string) (*account.Ac
 	return a, nil
 }
 
-func (r *Repository) FindByRefreshTokenHash(ctx context.Context, tokenHash string) (*account.RefreshToken, error) {
+func (r *Repository) ConsumeRefreshToken(ctx context.Context, tokenHash string) (*account.RefreshToken, error) {
 	rt := &account.RefreshToken{}
-	err := r.db.NewSelect().
+	err := r.db.NewDelete().
 		Model(rt).
 		Where("token_hash = ?", tokenHash).
+		Returning("*").
 		Scan(ctx)
 	if err != nil {
 		return nil, err

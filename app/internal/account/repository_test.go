@@ -148,8 +148,8 @@ func TestRepository_UpdatePassword(t *testing.T) {
 	testID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 
 	mock.ExpectBegin()
-	mock.ExpectExec(`^UPDATE "account" AS "a" SET`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`^UPDATE "account" AS "a" SET .* RETURNING token_version`).
+		WillReturnRows(sqlmock.NewRows([]string{"token_version"}).AddRow(2))
 	mock.ExpectExec(`^DELETE FROM "refresh_tokens"`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
@@ -179,7 +179,9 @@ func TestRepository_UpdatePassword_Error(t *testing.T) {
 	testID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 
 	mock.ExpectBegin()
-	mock.ExpectExec(`^UPDATE "account" AS "a" SET`).
+	mock.ExpectQuery(`^UPDATE "account" AS "a" SET .* RETURNING token_version`).
+		WillReturnRows(sqlmock.NewRows([]string{"token_version"}).AddRow(2))
+	mock.ExpectExec(`^DELETE FROM "refresh_tokens" AS "rt"`).
 		WillReturnError(sql.ErrConnDone)
 	mock.ExpectRollback()
 

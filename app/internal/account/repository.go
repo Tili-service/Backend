@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -83,20 +84,20 @@ func (r *Repository) FindByIDForProfile(ctx context.Context, id uuid.UUID) (*Acc
 }
 
 func (r *Repository) ResetPasswordAndRevokeSessions(ctx context.Context, accountID uuid.UUID, newPassword string) error {
+	var newVersion int
 	err := r.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		res, err := tx.NewUpdate().
+		err := tx.NewUpdate().
 			Model((*Account)(nil)).
 			Set("password = ?", newPassword).
 			Set("token_version = token_version + 1").
 			Where("account_id = ?", accountID).
-			Exec(ctx)
+			Returning("token_version").
+			Scan(ctx, &newVersion)
 		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrAccountNotFound
+			}
 			return fmt.Errorf("failed to reset password and revoke sessions: %w", err)
-		}
-
-		rows, err := res.RowsAffected()
-		if err == nil && rows == 0 {
-			return ErrAccountNotFound
 		}
 
 		_, err = tx.NewDelete().
@@ -114,9 +115,14 @@ func (r *Repository) ResetPasswordAndRevokeSessions(ctx context.Context, account
 		return err
 	}
 
-	deleteErr := r.DeleteTokenVersionCache(ctx, accountID)
-	if deleteErr != nil {
-		log.Printf("Warning: failed to invalidate token version cache for %s: %v", accountID, deleteErr)
+	if r.cache != nil {
+		cacheKey := fmt.Sprintf("account:token_version:%s", accountID.String())
+		if setErr := r.cache.Set(ctx, cacheKey, strconv.Itoa(newVersion), 15*time.Minute).Err(); setErr != nil {
+			log.Printf("Warning: failed to update token version cache for %s: %v", accountID, setErr)
+			if delErr := r.DeleteTokenVersionCache(ctx, accountID); delErr != nil {
+				log.Printf("Warning: failed to delete stale token version cache for %s: %v", accountID, delErr)
+			}
+		}
 	}
 	return nil
 }

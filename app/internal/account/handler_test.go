@@ -240,8 +240,8 @@ func TestHandler_ResetPassword_Success(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."token_version", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).
 		WillReturnRows(rows)
 	mock.ExpectBegin()
-	mock.ExpectExec(`^UPDATE "account" AS "a" SET`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`^UPDATE "account" AS "a" SET .* RETURNING token_version`).
+		WillReturnRows(sqlmock.NewRows([]string{"token_version"}).AddRow(2))
 	mock.ExpectExec(`^DELETE FROM "refresh_tokens"`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()

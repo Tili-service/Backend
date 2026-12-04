@@ -179,8 +179,8 @@ func TestServiceResetPassword_Success(t *testing.T) {
 		WillReturnRows(rows)
 
 	mock.ExpectBegin()
-	mock.ExpectExec(`^UPDATE "account" AS "a" SET`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`^UPDATE "account" AS "a" SET .* RETURNING token_version`).
+		WillReturnRows(sqlmock.NewRows([]string{"token_version"}).AddRow(2))
 	mock.ExpectExec(`^DELETE FROM "refresh_tokens"`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()

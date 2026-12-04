@@ -1,14 +1,21 @@
 package middleware
 
 import (
+	"context"
+	"log"
 	"net/http"
 
 	"tili/app/internal/token"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
-func AccountAuthMiddleware() gin.HandlerFunc {
+type TokenVersionChecker interface {
+	IsTokenVersionValid(ctx context.Context, accountID uuid.UUID, tokenVersion int) (bool, error)
+}
+
+func AccountAuthMiddleware(checker TokenVersionChecker) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authorizationHeader := c.GetHeader("Authorization")
 		if authorizationHeader == "" {
@@ -19,9 +26,24 @@ func AccountAuthMiddleware() gin.HandlerFunc {
 
 		claims, err := token.ValidateAccountToken(authorizationHeader)
 		if err != nil {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid account token"})
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired token"})
 			c.Abort()
 			return
+		}
+
+		if checker != nil {
+			valid, err := checker.IsTokenVersionValid(c.Request.Context(), claims.AccountID, claims.TokenVersion)
+			if err != nil {
+				log.Printf("Error checking token version: %v", err)
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+				c.Abort()
+				return
+			}
+			if !valid {
+				c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired token"})
+				c.Abort()
+				return
+			}
 		}
 
 		c.Set("accountID", claims.AccountID.String())
@@ -31,7 +53,6 @@ func AccountAuthMiddleware() gin.HandlerFunc {
 		c.Next()
 	}
 }
-
 func ProfileAuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authorizationHeader := c.GetHeader("Authorization")

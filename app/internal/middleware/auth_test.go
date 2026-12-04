@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,12 +14,21 @@ import (
 	"tili/app/internal/token"
 )
 
+type mockTokenVersionChecker struct {
+	valid bool
+	err   error
+}
+
+func (m *mockTokenVersionChecker) IsTokenVersionValid(_ context.Context, _ uuid.UUID, _ int) (bool, error) {
+	return m.valid, m.err
+}
+
 func TestAccountAuthMiddleware(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	t.Run("missing header", func(t *testing.T) {
 		r := gin.New()
-		r.Use(AccountAuthMiddleware())
+		r.Use(AccountAuthMiddleware(&mockTokenVersionChecker{valid: true}))
 		r.GET("/", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 		w := httptest.NewRecorder()
@@ -29,7 +40,7 @@ func TestAccountAuthMiddleware(t *testing.T) {
 
 	t.Run("invalid token", func(t *testing.T) {
 		r := gin.New()
-		r.Use(AccountAuthMiddleware())
+		r.Use(AccountAuthMiddleware(&mockTokenVersionChecker{valid: true}))
 		r.GET("/", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 		w := httptest.NewRecorder()
@@ -40,13 +51,48 @@ func TestAccountAuthMiddleware(t *testing.T) {
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
 	})
 
+	t.Run("outdated token version", func(t *testing.T) {
+		accountID := uuid.New()
+		// Adapte les arguments si CreateAccountToken prend tokenVersion
+		tok, err := token.CreateAccountToken(accountID, "A", "a@a.com", "cus_1")
+		assert.NoError(t, err)
+
+		r := gin.New()
+		r.Use(AccountAuthMiddleware(&mockTokenVersionChecker{valid: false}))
+		r.GET("/", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+	})
+
+	t.Run("checker error returns 500", func(t *testing.T) {
+		accountID := uuid.New()
+		tok, err := token.CreateAccountToken(accountID, "A", "a@a.com", "cus_1")
+		assert.NoError(t, err)
+
+		r := gin.New()
+		r.Use(AccountAuthMiddleware(&mockTokenVersionChecker{err: errors.New("db error")}))
+		r.GET("/", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+	})
+
 	t.Run("valid token", func(t *testing.T) {
 		accountID := uuid.New()
 		tok, err := token.CreateAccountToken(accountID, "A", "a@a.com", "cus_1")
 		assert.NoError(t, err)
 
 		r := gin.New()
-		r.Use(AccountAuthMiddleware())
+		r.Use(AccountAuthMiddleware(&mockTokenVersionChecker{valid: true}))
 		r.GET("/", func(c *gin.Context) {
 			assert.Equal(t, accountID.String(), c.GetString("accountID"))
 			c.Status(http.StatusOK)

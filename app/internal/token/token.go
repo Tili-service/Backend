@@ -25,10 +25,11 @@ const (
 )
 
 type AccountClaims struct {
-	AccountID  uuid.UUID
-	Name       string
-	Email      string
-	CustomerID string
+	AccountID    uuid.UUID
+	Name         string
+	Email        string
+	CustomerID   string
+	TokenVersion int
 }
 
 type ProfileClaims struct {
@@ -100,6 +101,10 @@ func ValidateAccountToken(tokenString string) (AccountClaims, error) {
 	if !ok {
 		return AccountClaims{}, fmt.Errorf("email not found or invalid in token")
 	}
+	tokenVersion, ok := (*claims)["tokenVersion"].(int)
+	if !ok {
+		return AccountClaims{}, fmt.Errorf("tokenVersion not found or invalid in token")
+	}
 	customerID := ""
 	if rawCustomerID, exists := (*claims)["customerID"]; exists {
 		if cid, ok := rawCustomerID.(string); ok {
@@ -108,10 +113,11 @@ func ValidateAccountToken(tokenString string) (AccountClaims, error) {
 	}
 
 	return AccountClaims{
-		AccountID:  uuid.MustParse(accountID),
-		Name:       name,
-		Email:      email,
-		CustomerID: customerID,
+		AccountID:    uuid.MustParse(accountID),
+		Name:         name,
+		Email:        email,
+		CustomerID:   customerID,
+		TokenVersion: tokenVersion,
 	}, nil
 }
 

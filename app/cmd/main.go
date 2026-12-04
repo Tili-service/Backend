@@ -5,6 +5,7 @@ import (
 	"os"
 	_ "tili/app/docs"
 	"tili/app/internal/account"
+	"tili/app/internal/auth"
 	"tili/app/internal/catalog"
 	"tili/app/internal/categorie"
 	"tili/app/internal/item"
@@ -100,6 +101,7 @@ func main() {
 	stripe.Key = os.Getenv("STRIPE_API_KEY")
 
 	accountRepo := account.NewRepository(db, redisClient)
+	authRepo := auth.NewRepository(db, redisClient)
 	profileRepo := profile.NewRepository(db)
 	storeRepo := store.NewRepository(db, redisClient)
 
@@ -109,20 +111,25 @@ func main() {
 	profileService := profile.NewServiceWithEmail(profileRepo, storeAdapter, accountAdapter, emailClient)
 	profileHandler := profile.NewHandler(profileService)
 
+	accountService := account.NewService(accountRepo, nil, profileService, nil, emailClient)
+	forgotPasswordCooldown := middleware.IPCooldownMiddleware(redisClient, "forgot_password_ip", time.Minute)
+	accountHandler := account.NewHandler(accountService, forgotPasswordCooldown)
+
 	storeAccountAdapter := &storeAccountRepositoryAdapter{repo: accountRepo}
 	storeService := store.NewServiceWithEmail(storeRepo, storeAccountAdapter, emailClient)
-	storeHandler := store.NewHandler(storeService, profileService)
-
-	oauthHandler := oauth.NewHandler(storeService)
+	accountService.SetStoreService(storeService)
+	storeHandler := store.NewHandler(storeService, profileService, accountService)
 
 	licenseRepo := license.NewRepository(db, redisClient)
 	licenseService := license.NewService(licenseRepo, emailClient)
 	licenseService.SetDependencies(storeService, profileService)
-	licenseHandler := license.NewHandler(licenseService)
+	accountService.SetLicenseService(licenseService)
+	licenseHandler := license.NewHandler(licenseService, accountService)
 
-	accountService := account.NewService(accountRepo, storeService, profileService, licenseService, emailClient)
-	forgotPasswordCooldown := middleware.IPCooldownMiddleware(redisClient, "forgot_password_ip", time.Minute)
-	accountHandler := account.NewHandler(accountService, forgotPasswordCooldown)
+	authService := auth.NewService(authRepo, licenseService, emailClient)
+	authHandler := auth.NewHandler(authService)
+
+	oauthHandler := oauth.NewHandler(storeService, accountService)
 
 	catalogRepo := catalog.NewRepository(db, redisClient)
 	catalogService := catalog.NewService(catalogRepo)
@@ -154,6 +161,7 @@ func main() {
 	storeHandler.RegisterRoutes(r)
 	licenseHandler.RegisterRoutes(r)
 	accountHandler.RegisterRoutes(r)
+	authHandler.RegisterRoutes(r)
 	catalogHandler.RegisterRoutes(r)
 	itemHandler.RegisterRoutes(r)
 	oauthHandler.RegisterRoutes(r)

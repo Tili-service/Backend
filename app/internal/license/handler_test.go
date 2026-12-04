@@ -35,7 +35,7 @@ func setupLicenseHandler(t *testing.T) (*Handler, sqlmock.Sqlmock) {
 	repo := NewRepository(&db.Db{DB: bunDB})
 	svc := NewService(repo, &MockEmailSender{})
 	svc.SetDependencies(store.NewService(store.NewRepository(&db.Db{DB: bunDB})), profile.NewService(profile.NewRepository(&db.Db{DB: bunDB})))
-	return NewHandler(svc), mock
+	return NewHandler(svc, nil), mock
 }
 
 func withLicenseAccountContext() gin.HandlerFunc {

@@ -15,6 +15,7 @@ import (
 	"github.com/stripe/stripe-go/v84/customer"
 
 	"tili/app/internal/account"
+	"tili/app/internal/token"
 	"tili/app/pkg/email"
 
 	"github.com/google/uuid"
@@ -23,41 +24,43 @@ import (
 var (
 	ErrInvalidCredentials = errors.New("invalid credentials")
 	ErrEmailExists        = errors.New("email already exists")
+	ErrInvalidToken       = errors.New("invalid token")
 )
 
-type GenerateTokens interface {
-	GenerateTokens(ctx context.Context, accountID uuid.UUID) (string, string, error)
+type AccountServices interface {
+	GenerateTokens(ctx context.Context, accountID uuid.UUID) (TokensResponse, error)
+	GetByID(ctx context.Context, id uuid.UUID) (*account.Account, error)
 }
 
 type Service struct {
 	repo           *Repository
-	generateTokens GenerateTokens
+	accountService AccountServices
 	emailClient    email.Sender
 }
 
-func NewService(repo *Repository, accountService GenerateTokens, emailClient email.Sender) *Service {
+func NewService(repo *Repository, accountService AccountServices, emailClient email.Sender) *Service {
 	return &Service{
 		repo:           repo,
-		generateTokens: accountService,
+		accountService: accountService,
 		emailClient:    emailClient,
 	}
 }
 
-func (s *Service) Create(ctx context.Context, input RegistrationInput) (*account.Account, error) {
+func (s *Service) Create(ctx context.Context, input RegistrationInput) (TokensResponse, error) {
 	normalizedEmail := strings.ToLower(strings.TrimSpace(input.Email))
 	trimmedName := strings.TrimSpace(input.Name)
 
 	_, err := s.repo.FindByEmail(ctx, normalizedEmail)
 	if err == nil {
-		return nil, ErrEmailExists
+		return TokensResponse{}, ErrEmailExists
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
+		return TokensResponse{}, err
 	}
 
 	hashed, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
 	if err != nil {
-		return nil, err
+		return TokensResponse{}, err
 	}
 
 	params := &stripe.CustomerParams{
@@ -68,7 +71,7 @@ func (s *Service) Create(ctx context.Context, input RegistrationInput) (*account
 
 	c, err := customer.New(params)
 	if err != nil {
-		return nil, fmt.Errorf("erreur lors de la création du client Stripe: %w", err)
+		return TokensResponse{}, fmt.Errorf("erreur lors de la création du client Stripe: %w", err)
 	}
 	acc := &account.Account{
 		Email:            normalizedEmail,
@@ -86,14 +89,20 @@ func (s *Service) Create(ctx context.Context, input RegistrationInput) (*account
 		}); delErr != nil {
 			log.Printf("Warning: failed to delete orphan Stripe customer %s: %v", c.ID, delErr)
 		}
-		return nil, fmt.Errorf("erreur lors de la création du compte: %w", err)
+		return TokensResponse{}, fmt.Errorf("erreur lors de la création du compte: %w", err)
 	}
 
 	if s.emailClient != nil {
 		go s.sendWelcomeEmail(trimmedName, normalizedEmail)
 	}
 
-	return acc, nil
+	tokens, err := s.accountService.GenerateTokens(ctx, acc.AccountID)
+	if err != nil {
+		log.Printf("Token generation error: %v", err)
+		return TokensResponse{}, fmt.Errorf("failed to generate tokens: %w", err)
+	}
+
+	return tokens, nil
 }
 
 func (s *Service) sendWelcomeEmail(name, recipientEmail string) {
@@ -107,19 +116,67 @@ func (s *Service) sendWelcomeEmail(name, recipientEmail string) {
 	}
 }
 
-func (s *Service) Login(ctx context.Context, input LoginInput) (*account.Account, error) {
+func (s *Service) Login(ctx context.Context, input LoginInput) (TokensResponse, error) {
 	normalizedEmail := strings.ToLower(strings.TrimSpace(input.Email))
 
 	acc, err := s.repo.FindByEmail(ctx, normalizedEmail)
 	if err != nil {
-		return nil, ErrInvalidCredentials
+		return TokensResponse{}, ErrInvalidCredentials
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(acc.Password), []byte(input.Password)); err != nil {
-		return nil, ErrInvalidCredentials
+		return TokensResponse{}, ErrInvalidCredentials
 	}
 
-	return acc, nil
+	tokens, err := s.accountService.GenerateTokens(ctx, acc.AccountID)
+	if err != nil {
+		log.Printf("Token generation error: %v", err)
+		return TokensResponse{}, fmt.Errorf("failed to generate tokens: %w", err)
+	}
+
+	return tokens, nil
+}
+
+func (s *Service) RefreshTokens(ctx context.Context, refreshToken string) (TokensResponse, error) {
+	hashedToken := token.HashToken(refreshToken)
+
+	rt, err := s.repo.FindByRefreshTokenHash(ctx, hashedToken)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return TokensResponse{}, ErrInvalidToken
+		}
+		return TokensResponse{}, fmt.Errorf("failed to find refresh token: %w", err)
+	}
+
+	if time.Now().After(rt.ExpiresAt) {
+		_ = s.repo.DeleteRefreshToken(ctx, rt)
+		return TokensResponse{}, ErrInvalidToken
+	}
+
+	acc, err := s.accountService.GetByID(ctx, rt.AccountID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			_ = s.repo.DeleteRefreshToken(ctx, rt)
+			return TokensResponse{}, ErrInvalidToken
+		}
+		return TokensResponse{}, fmt.Errorf("failed to get account: %w", err)
+	}
+
+	if acc.TokenVersion != rt.TokenVersion {
+		_ = s.repo.DeleteRefreshToken(ctx, rt)
+		return TokensResponse{}, ErrInvalidToken
+	}
+
+	tokens, err := s.accountService.GenerateTokens(ctx, rt.AccountID)
+	if err != nil {
+		return TokensResponse{}, fmt.Errorf("failed to generate tokens: %w", err)
+	}
+
+	if err := s.repo.DeleteRefreshToken(ctx, rt); err != nil {
+		return TokensResponse{}, fmt.Errorf("failed to delete old refresh token: %w", err)
+	}
+
+	return tokens, nil
 }
 
 func (s *Service) Exists(ctx context.Context, accountID uuid.UUID) (bool, error) {

@@ -46,3 +46,20 @@ func (r *Repository) FindByEmail(ctx context.Context, email string) (*account.Ac
 	}
 	return a, nil
 }
+
+func (r *Repository) FindByRefreshTokenHash(ctx context.Context, tokenHash string) (*account.RefreshToken, error) {
+	rt := &account.RefreshToken{}
+	err := r.db.NewSelect().
+		Model(rt).
+		Where("token_hash = ?", tokenHash).
+		Scan(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return rt, nil
+}
+
+func (r *Repository) DeleteRefreshToken(ctx context.Context, rt *account.RefreshToken) error {
+	_, err := r.db.NewDelete().Model(rt).Where("id = ?", rt.ID).Exec(ctx)
+	return err
+}

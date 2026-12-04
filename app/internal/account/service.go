@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 	"time"
@@ -13,8 +12,6 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/stripe/stripe-go/v84"
-	"github.com/stripe/stripe-go/v84/customer"
 
 	"tili/app/internal/profile"
 	"tili/app/internal/store"
@@ -54,87 +51,12 @@ func NewService(repo *Repository, storeService *store.Service, profileService *p
 	}
 }
 
-func (s *Service) Create(ctx context.Context, input RegistrationInput) (*Account, error) {
-	normalizedEmail := strings.ToLower(strings.TrimSpace(input.Email))
-	trimmedName := strings.TrimSpace(input.Name)
-
-	_, err := s.repo.FindByEmail(ctx, normalizedEmail)
-	if err == nil {
-		return nil, ErrEmailExists
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-
-	hashed, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
-	if err != nil {
-		return nil, err
-	}
-
-	params := &stripe.CustomerParams{
-		Params: stripe.Params{Context: ctx},
-		Name:   stripe.String(trimmedName),
-		Email:  stripe.String(normalizedEmail),
-	}
-
-	c, err := customer.New(params)
-	if err != nil {
-		return nil, fmt.Errorf("erreur lors de la création du client Stripe: %w", err)
-	}
-	acc := &Account{
-		Email:            normalizedEmail,
-		Password:         string(hashed),
-		Name:             trimmedName,
-		StripeCustomerID: c.ID,
-	}
-	err = s.repo.Create(ctx, acc)
-	if err != nil {
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if _, delErr := customer.Del(c.ID, &stripe.CustomerParams{
-			Params: stripe.Params{Context: cleanupCtx},
-		}); delErr != nil {
-			log.Printf("Warning: failed to delete orphan Stripe customer %s: %v", c.ID, delErr)
-		}
-		return nil, fmt.Errorf("erreur lors de la création du compte: %w", err)
-	}
-
-	if s.emailClient != nil {
-		go s.sendWelcomeEmail(trimmedName, normalizedEmail)
-	}
-
-	return acc, nil
+func (s *Service) SetLicenseService(licenseService LicenseDeleter) {
+	s.licenseService = licenseService
 }
 
-func (s *Service) sendWelcomeEmail(name, recipientEmail string) {
-	content, err := email.GetWelcomeEmailContent(name, recipientEmail)
-	if err != nil {
-		log.Printf("Warning: erreur lors de la génération de l'email de bienvenue: %v", err)
-		return
-	}
-	if err := s.emailClient.SendEmail(recipientEmail, "Bienvenue chez Tili !", content); err != nil {
-		log.Printf("Warning: erreur lors de l'envoi de l'email de bienvenue: %v", err)
-	}
-}
-
-func (s *Service) Login(ctx context.Context, input LoginInput) (*Account, []store.Store, error) {
-	normalizedEmail := strings.ToLower(strings.TrimSpace(input.Email))
-
-	acc, err := s.repo.FindByEmail(ctx, normalizedEmail)
-	if err != nil {
-		return nil, nil, errors.New("invalid email or password")
-	}
-
-	if err := bcrypt.CompareHashAndPassword([]byte(acc.Password), []byte(input.Password)); err != nil {
-		return nil, nil, errors.New("invalid email or password")
-	}
-
-	stores, err := s.storeService.FindByBuyerID(ctx, acc.AccountID)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return acc, stores, nil
+func (s *Service) SetStoreService(storeService *store.Service) {
+	s.storeService = storeService
 }
 
 func (s *Service) ForgotPassword(ctx context.Context, emailAddr string) error {
@@ -308,4 +230,16 @@ func (s *Service) ResetPassword(ctx context.Context, id uuid.UUID, input ResetPa
 	}
 
 	return s.repo.UpdatePassword(ctx, id, string(hashed))
+}
+
+func (s *Service) IsTokenVersionValid(ctx context.Context, accountID uuid.UUID, tokenVersion int) (bool, error) {
+	dbVersion, err := s.repo.GetTokenVersion(ctx, accountID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+
+	return dbVersion == tokenVersion, nil
 }

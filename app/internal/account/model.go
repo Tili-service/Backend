@@ -18,17 +18,6 @@ type Account struct {
 	CreatedAt        time.Time `bun:"created_at,default:current_timestamp" json:"created_at"`
 }
 
-type RegistrationInput struct {
-	Name     string `json:"name"     binding:"required"`
-	Email    string `json:"email"    binding:"required,email"`
-	Password string `json:"password" binding:"required,min=6"`
-}
-
-type LoginInput struct {
-	Email    string `json:"email"    binding:"required,email"`
-	Password string `json:"password" binding:"required"`
-}
-
 type UpdateAccountInput struct {
 	Name  *string `json:"name,omitempty"`
 	Email *string `json:"email,omitempty" binding:"required,email"`

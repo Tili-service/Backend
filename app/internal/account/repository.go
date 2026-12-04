@@ -24,11 +24,6 @@ func NewRepository(d *db.Db, cacheClients ...*redis.Client) *Repository {
 	return &Repository{db: d.DB, cache: cacheClient}
 }
 
-func (r *Repository) Create(ctx context.Context, a *Account) error {
-	_, err := r.db.NewInsert().Model(a).Exec(ctx)
-	return err
-}
-
 func (r *Repository) FindByID(ctx context.Context, id uuid.UUID) (*Account, error) {
 	a := &Account{}
 	err := r.db.NewSelect().Model(a).Where("account_id = ?", id).Scan(ctx)
@@ -107,4 +102,18 @@ func (r *Repository) GetDelAccountIDByToken(ctx context.Context, token string) (
 		return uuid.Nil, err
 	}
 	return accountID, nil
+}
+
+func (r *Repository) GetTokenVersion(ctx context.Context, accountID uuid.UUID) (int, error) {
+	var version int
+	a := &Account{}
+	err := r.db.NewSelect().
+		Model(a).
+		Column("token_version").
+		Where("account_id = ?", accountID).
+		Scan(ctx, &version)
+	if err != nil {
+		return 0, err
+	}
+	return version, nil
 }

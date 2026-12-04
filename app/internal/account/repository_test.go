@@ -89,31 +89,7 @@ func TestRepository_FindByEmail(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestRepository_Create(t *testing.T) {
-	bunDB, mock := setupMockDB(t)
-	defer bunDB.Close()
-
-	repo := &Repository{db: bunDB}
-
-	acc := &Account{
-		Email:            "new@example.com",
-		Name:             "New User",
-		Password:         "hashedpassword",
-		StripeCustomerID: "cus_456",
-		CreatedAt:        time.Now(),
-	}
-
-	mock.ExpectQuery(`^INSERT INTO "account"`).
-		WillReturnRows(sqlmock.NewRows([]string{"account_id"}).AddRow("00000000-0000-0000-0000-000000000002"))
-
-	ctx := context.Background()
-	err := repo.Create(ctx, acc)
-
-	assert.NoError(t, err)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestRepository_Delete(t *testing.T) {
+	func TestRepository_Delete(t *testing.T) {
 	bunDB, mock := setupMockDB(t)
 	defer bunDB.Close()
 

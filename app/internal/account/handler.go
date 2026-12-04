@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 
 	"tili/app/internal/middleware"
-	"tili/app/internal/token"
 
 	"github.com/gin-gonic/gin"
 )
@@ -28,9 +27,6 @@ func NewHandler(service *Service, forgotPasswordMiddlewares ...gin.HandlerFunc) 
 func (h *Handler) RegisterRoutes(router *gin.Engine) {
 	accountRoutes := router.Group("/account")
 	{
-		accountRoutes.POST("", h.Create)      // POST /account
-		accountRoutes.POST("/login", h.Login) // POST /account/login
-
 		forgotPasswordHandlers := append([]gin.HandlerFunc{}, h.forgotPasswordMiddlewares...)
 		forgotPasswordHandlers = append(forgotPasswordHandlers, h.ForgotPassword)
 		accountRoutes.POST("/forgot-password", forgotPasswordHandlers...) // POST /account/forgot-password
@@ -39,7 +35,7 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 		accountRoutes.POST("/reset-forgot-password", h.ResetPasswordWithToken) // POST /account/reset-forgot-password
 
 		protected := accountRoutes.Group("")
-		protected.Use(middleware.AccountAuthMiddleware())
+		protected.Use(middleware.AccountAuthMiddleware(h.service))
 		{
 			protected.GET("", h.GetAccount)                    // GET /account
 			protected.DELETE("", h.Delete)                     // DELETE /account
@@ -47,75 +43,6 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 			protected.POST("/reset-password", h.ResetPassword) // POST /account/reset-password
 		}
 	}
-}
-
-// Create registers a new account
-// @Summary      Register a new account
-// @Description  Creates a new account. Returns the created account.
-// @Tags         account
-// @Accept       json
-// @Produce      json
-// @Param        body body      RegistrationInput true "Account registration payload"
-// @Success      201  {object}  Account
-// @Failure      400  {object}  map[string]interface{}
-// @Failure      409  {object}  map[string]interface{}
-// @Failure      500  {object}  map[string]interface{}
-// @Router       /account [post]
-func (h *Handler) Create(c *gin.Context) {
-	var input RegistrationInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	acc, err := h.service.Create(c.Request.Context(), input)
-	if err != nil {
-		if errors.Is(err, ErrEmailExists) {
-			c.JSON(http.StatusConflict, gin.H{"error": ErrEmailExists.Error()})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusCreated, acc)
-}
-
-// Login authenticates an account and returns a token with store list
-// @Summary      Account login
-// @Description  Authenticates with email/password and returns an account JWT token along with the list of owned stores.
-// @Tags         account
-// @Accept       json
-// @Produce      json
-// @Param        body body      LoginInput true "Login payload"
-// @Success      200  {object}  map[string]interface{}
-// @Failure      400  {object}  map[string]interface{}
-// @Failure      401  {object}  map[string]interface{}
-// @Router       /account/login [post]
-func (h *Handler) Login(c *gin.Context) {
-	var input LoginInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	acc, stores, err := h.service.Login(c.Request.Context(), input)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
-		return
-	}
-
-	accountToken, err := token.CreateAccountToken(acc.AccountID, acc.Name, acc.Email, acc.StripeCustomerID)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create token"})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"token":   accountToken,
-		"account": acc,
-		"stores":  stores,
-	})
 }
 
 // ForgotPassword permit to reset the password of an account by sending an email with a reset link

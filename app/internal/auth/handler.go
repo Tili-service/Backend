@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"tili/app/internal/token"
 
 	"github.com/gin-gonic/gin"
 )
@@ -57,16 +56,16 @@ func (h *Handler) Register(c *gin.Context) {
 		return
 	}
 
-	accessToken, err := token.CreateAccountToken(acc.AccountID, acc.Name, acc.Email, acc.StripeCustomerID, acc.TokenVersion)
+	accessToken, refreshToken, err := h.service.generateTokens.GenerateTokens(c.Request.Context(), acc.AccountID)
 	if err != nil {
-		log.Printf("Token creation error: %v", err)
+		log.Printf("Token generation error: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
 
 	c.JSON(http.StatusCreated, RegistrationResponse{
 		AccessToken:  accessToken,
-		RefreshToken: "",
+		RefreshToken: refreshToken,
 	})
 }
 
@@ -100,15 +99,15 @@ func (h *Handler) Login(c *gin.Context) {
 		return
 	}
 
-	accountToken, err := token.CreateAccountToken(acc.AccountID, acc.Name, acc.Email, acc.StripeCustomerID, acc.TokenVersion)
+	accessToken, refreshToken, err := h.service.generateTokens.GenerateTokens(c.Request.Context(), acc.AccountID)
 	if err != nil {
-		log.Printf("Token creation error: %v", err)
+		log.Printf("Token generation error: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
 
 	c.JSON(http.StatusOK, LoginResponse{
-		AccessToken:  accountToken,
-		RefreshToken: "",
+		AccessToken:  accessToken,
+		RefreshToken: refreshToken,
 	})
 }

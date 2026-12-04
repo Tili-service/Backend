@@ -119,6 +119,14 @@ func (r *Repository) GetTokenVersion(ctx context.Context, accountID uuid.UUID) (
 	return version, nil
 }
 
+func (r *Repository) AddRefreshToken(ctx context.Context, rt *RefreshToken) error {
+	_, err := r.db.NewInsert().Model(rt).Exec(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to insert refresh token: %w", err)
+	}
+	return nil
+}
+
 func (r *Repository) IncrementTokenVersion(ctx context.Context, accountID uuid.UUID) error {
 	_, err := r.db.NewUpdate().
 		Model((*Account)(nil)).

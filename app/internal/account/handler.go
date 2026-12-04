@@ -293,10 +293,13 @@ func (h *Handler) UpdatePassword(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "internal server error"})
 		return
 	}
+
+	accessToken, refreshToken, err := h.service.GenerateTokens(c.Request.Context(), accountID)
+
 	// TODO(NOA): Implementer la generation d'un nouveau token & refresh token
 	c.JSON(http.StatusOK, UpdatePasswordResponse{
 		Message:      "password updated successfully",
-		AccessToken:  "",
-		RefreshToken: "",
+		AccessToken:  accessToken,
+		RefreshToken: refreshToken,
 	})
 }

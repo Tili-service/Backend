@@ -25,20 +25,20 @@ var (
 	ErrEmailExists        = errors.New("email already exists")
 )
 
-type LicenseDeleter interface {
-	DeleteByAccountID(ctx context.Context, accountID uuid.UUID) error
+type GenerateTokens interface {
+	GenerateTokens(ctx context.Context, accountID uuid.UUID) (string, string, error)
 }
 
 type Service struct {
 	repo           *Repository
-	licenseService LicenseDeleter
+	generateTokens GenerateTokens
 	emailClient    email.Sender
 }
 
-func NewService(repo *Repository, licenseService LicenseDeleter, emailClient email.Sender) *Service {
+func NewService(repo *Repository, accountService GenerateTokens, emailClient email.Sender) *Service {
 	return &Service{
 		repo:           repo,
-		licenseService: licenseService,
+		generateTokens: accountService,
 		emailClient:    emailClient,
 	}
 }

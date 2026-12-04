@@ -126,7 +126,7 @@ func main() {
 	accountService.SetLicenseService(licenseService)
 	licenseHandler := license.NewHandler(licenseService, accountService)
 
-	authService := auth.NewService(authRepo, licenseService, emailClient)
+	authService := auth.NewService(authRepo, accountService, emailClient)
 	authHandler := auth.NewHandler(authService)
 
 	oauthHandler := oauth.NewHandler(storeService, accountService)

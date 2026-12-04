@@ -50,7 +50,7 @@ func CreateAccountToken(accountID uuid.UUID, name, email string, customerID stri
 	return tokenString, nil
 }
 
-func GenerateResetToken() (string, error) {
+func GenerateRandomToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", fmt.Errorf("failed to generate random bytes: %w", err)

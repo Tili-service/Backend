@@ -16,6 +16,7 @@ import (
 	"tili/app/internal/profile"
 	"tili/app/internal/store"
 	"tili/app/internal/token"
+	"tili/app/internal/utils"
 	"tili/app/pkg/email"
 
 	"github.com/google/uuid"
@@ -26,7 +27,8 @@ var (
 	ErrEmailExists        = errors.New("email already exists")
 	ErrInvalidPassword    = errors.New("invalid password")
 	ErrInvalidResetToken  = errors.New("invalid or expired token")
-	passwordResetTokenTTL = 15 * time.Minute
+	PasswordResetTokenTTL = 15 * time.Minute
+	RefreshTokenTTL       = utils.EnvDuration("TTL_REFRESH_TOKEN", time.Minute, 15*24*time.Hour)
 )
 
 type LicenseDeleter interface {
@@ -70,14 +72,14 @@ func (s *Service) ForgotPassword(ctx context.Context, emailAddr string) error {
 		return err
 	}
 
-	rawToken, err := token.GenerateResetToken()
+	rawToken, err := token.GenerateRandomToken()
 	if err != nil {
 		return err
 	}
 
 	hashedToken := token.HashToken(rawToken)
 
-	err = s.repo.AddTokenInCache(ctx, hashedToken, acc.AccountID, passwordResetTokenTTL)
+	err = s.repo.AddTokenInCache(ctx, hashedToken, acc.AccountID, PasswordResetTokenTTL)
 	if err != nil {
 		return fmt.Errorf("error saving reset token in cache: %w", err)
 	}
@@ -146,6 +148,42 @@ func (s *Service) ResetPasswordWithToken(ctx context.Context, tokenString string
 	}
 
 	return nil
+}
+
+func (s *Service) GenerateTokens(ctx context.Context, accountID uuid.UUID) (string, string, error) {
+	acc, err := s.repo.FindByID(ctx, accountID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", "", ErrAccountNotFound
+		}
+		return "", "", err
+	}
+
+	accessToken, err := token.CreateAccountToken(acc.AccountID, acc.Name, acc.Email, acc.StripeCustomerID, acc.TokenVersion)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to create access token: %w", err)
+	}
+
+	refreshToken, err := token.GenerateRandomToken()
+	if err != nil {
+		return "", "", fmt.Errorf("failed to generate refresh token: %w", err)
+	}
+
+	hashedRefreshToken := token.HashToken(refreshToken)
+
+	refreshTokenRecord := &RefreshToken{
+		AccountID:    acc.AccountID,
+		HashToken:    hashedRefreshToken,
+		TokenVersion: acc.TokenVersion,
+		ExpiresAt:    time.Now().Add(RefreshTokenTTL),
+	}
+
+	err = s.repo.AddRefreshToken(ctx, refreshTokenRecord)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to store refresh token in db: %w", err)
+	}
+
+	return accessToken, refreshToken, nil
 }
 
 func (s *Service) Exists(ctx context.Context, accountID uuid.UUID) (bool, error) {

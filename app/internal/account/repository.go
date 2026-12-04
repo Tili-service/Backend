@@ -52,9 +52,19 @@ func (r *Repository) Delete(ctx context.Context, id uuid.UUID) error {
 }
 
 func (r *Repository) Update(ctx context.Context, a *Account) (*Account, error) {
-	_, err := r.db.NewUpdate().Model(a).Where("account_id = ?", a.AccountID).Exec(ctx)
+	res, err := r.db.NewUpdate().Model(a).
+		ExcludeColumn("account_id", "token_version", "created_at", "password", "stripe_customer_id").
+		Where("account_id = ?", a.AccountID).
+		Exec(ctx)
 	if err != nil {
 		return nil, err
+	}
+	rows, rowsErr := res.RowsAffected()
+	if rowsErr != nil {
+		return nil, fmt.Errorf("failed to get rows affected: %w", rowsErr)
+	}
+	if rows == 0 {
+		return nil, ErrAccountNotFound
 	}
 	return a, nil
 }

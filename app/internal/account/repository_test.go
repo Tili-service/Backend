@@ -165,7 +165,7 @@ func TestRepository_UpdatePassword_Error(t *testing.T) {
 		WillReturnError(sql.ErrConnDone)
 
 	err := repo.ResetPasswordAndRevokeSessions(context.Background(), testID, "newhashed")
-	
+
 	assert.ErrorIs(t, err, sql.ErrConnDone)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

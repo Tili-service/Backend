@@ -168,7 +168,7 @@ func (s *Service) GenerateTokens(ctx context.Context, accountID uuid.UUID) (toke
 		AccountID:    acc.AccountID,
 		TokenHash:    hashedRefreshToken,
 		TokenVersion: acc.TokenVersion,
-		ExpiresAt:    time.Now().Add(utils.EnvDuration("TTL_REFRESH_TOKEN", time.Minute, 15*24*time.Hour)),
+		ExpiresAt:    time.Now().Add(utils.EnvDuration("TTL_REFRESH_TOKEN", time.Minute, 15)),
 	}
 
 	err = s.repo.AddRefreshToken(ctx, refreshTokenRecord)

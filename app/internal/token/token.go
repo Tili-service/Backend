@@ -39,15 +39,16 @@ type ProfileClaims struct {
 	StoreID     uuid.UUID
 }
 
-func CreateAccountToken(accountID uuid.UUID, name, email string, customerID string) (string, error) {
+func CreateAccountToken(accountID uuid.UUID, name, email string, customerID string, tokenVersion int) (string, error) {
 	t := jwt.NewWithClaims(jwt.SigningMethodHS256,
 		jwt.MapClaims{
-			"accountID":  accountID.String(),
-			"name":       name,
-			"email":      email,
-			"customerID": customerID,
-			"type":       "account",
-			"exp":        time.Now().Add(time.Hour * 24).Unix(),
+			"accountID":    accountID.String(),
+			"name":         name,
+			"email":        email,
+			"customerID":   customerID,
+			"tokenVersion": tokenVersion,
+			"type":         "account",
+			"exp":          time.Now().Add(time.Hour * 24).Unix(),
 		})
 
 	tokenString, err := t.SignedString(secretKey)

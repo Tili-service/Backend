@@ -57,7 +57,7 @@ func (h *Handler) Register(c *gin.Context) {
 		return
 	}
 
-	accessToken, err := token.CreateAccountToken(acc.AccountID, acc.Name, acc.Email, acc.StripeCustomerID)
+	accessToken, err := token.CreateAccountToken(acc.AccountID, acc.Name, acc.Email, acc.StripeCustomerID, acc.TokenVersion)
 	if err != nil {
 		log.Printf("Token creation error: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
@@ -100,7 +100,7 @@ func (h *Handler) Login(c *gin.Context) {
 		return
 	}
 
-	accountToken, err := token.CreateAccountToken(acc.AccountID, acc.Name, acc.Email, acc.StripeCustomerID)
+	accountToken, err := token.CreateAccountToken(acc.AccountID, acc.Name, acc.Email, acc.StripeCustomerID, acc.TokenVersion)
 	if err != nil {
 		log.Printf("Token creation error: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})

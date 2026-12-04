@@ -54,7 +54,7 @@ func TestAccountAuthMiddleware(t *testing.T) {
 	t.Run("outdated token version", func(t *testing.T) {
 		accountID := uuid.New()
 		// Adapte les arguments si CreateAccountToken prend tokenVersion
-		tok, err := token.CreateAccountToken(accountID, "A", "a@a.com", "cus_1")
+		tok, err := token.CreateAccountToken(accountID, "A", "a@a.com", "cus_1", 1)
 		assert.NoError(t, err)
 
 		r := gin.New()
@@ -71,7 +71,7 @@ func TestAccountAuthMiddleware(t *testing.T) {
 
 	t.Run("checker error returns 500", func(t *testing.T) {
 		accountID := uuid.New()
-		tok, err := token.CreateAccountToken(accountID, "A", "a@a.com", "cus_1")
+		tok, err := token.CreateAccountToken(accountID, "A", "a@a.com", "cus_1", 1)
 		assert.NoError(t, err)
 
 		r := gin.New()
@@ -88,7 +88,7 @@ func TestAccountAuthMiddleware(t *testing.T) {
 
 	t.Run("valid token", func(t *testing.T) {
 		accountID := uuid.New()
-		tok, err := token.CreateAccountToken(accountID, "A", "a@a.com", "cus_1")
+		tok, err := token.CreateAccountToken(accountID, "A", "a@a.com", "cus_1", 1)
 		assert.NoError(t, err)
 
 		r := gin.New()

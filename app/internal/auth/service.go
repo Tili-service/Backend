@@ -74,6 +74,7 @@ func (s *Service) Create(ctx context.Context, input RegistrationInput) (*account
 		Email:            normalizedEmail,
 		Password:         string(hashed),
 		Name:             trimmedName,
+		TokenVersion:     1,
 		StripeCustomerID: c.ID,
 	}
 	err = s.repo.Create(ctx, acc)

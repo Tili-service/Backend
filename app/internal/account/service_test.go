@@ -173,12 +173,17 @@ func TestServiceResetPassword_Success(t *testing.T) {
 	hash, err := bcrypt.GenerateFromPassword([]byte("secret123"), bcrypt.DefaultCost)
 	assert.NoError(t, err)
 
-	rows := sqlmock.NewRows([]string{"account_id", "email", "password", "name", "stripe_customer_id", "created_at"}).
-		AddRow(testID, "a@a.com", string(hash), "A", "cus_1", time.Now())
+	rows := sqlmock.NewRows([]string{"account_id", "email", "password", "name", "stripe_customer_id", "token_version", "created_at"}).
+		AddRow(testID, "a@a.com", string(hash), "A", "cus_1", 1, time.Now())
 	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(account_id = .+\)$`).
 		WillReturnRows(rows)
+
+	mock.ExpectBegin()
 	mock.ExpectExec(`^UPDATE "account" AS "a" SET`).
-		WillReturnResult(sqlmock.NewResult(1, 1))
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`^DELETE FROM "refresh_tokens"`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	err = svc.UpdatePassword(context.Background(), testID, UpdatePasswordInput{OldPassword: "secret123", NewPassword: "newpass456"})
 

@@ -79,10 +79,10 @@ func setupTestEnv(t *testing.T) (*gin.Engine, sqlmock.Sqlmock, *Service) {
 func TestHandler_GetAccount(t *testing.T) {
 	router, mock, _ := setupTestEnv(t)
 
-	rows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "created_at"}).
-		AddRow("00000000-0000-0000-0000-000000000001", "test@example.com", "Test User", "pwd", "cus_123", time.Now())
+	rows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "token_version", "created_at"}).
+		AddRow("00000000-0000-0000-0000-000000000001", "test@example.com", "Test User", "pwd", "cus_123", 1, time.Now())
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).
+	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(account_id = '00000000-0000-0000-0000-000000000001'\)$`).
 		WillReturnRows(rows)
 
 	req, _ := http.NewRequest("GET", "/account", nil)
@@ -98,10 +98,10 @@ func TestHandler_GetAccount(t *testing.T) {
 func TestHandler_Update(t *testing.T) {
 	router, mock, _ := setupTestEnv(t)
 
-	rows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "created_at"}).
-		AddRow("00000000-0000-0000-0000-000000000001", "old@example.com", "Old Name", "pwd", "cus_123", time.Now())
+	rows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "token_version", "created_at"}).
+		AddRow("00000000-0000-0000-0000-000000000001", "old@example.com", "Old Name", "pwd", "cus_123", 1, time.Now())
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).WillReturnRows(rows)
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."token_version", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).WillReturnRows(rows)
 
 	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(email = .+\)$`).WillReturnError(sql.ErrNoRows)
 
@@ -124,12 +124,12 @@ func TestHandler_Update(t *testing.T) {
 func TestHandler_Update_EmailExists(t *testing.T) {
 	router, mock, _ := setupTestEnv(t)
 
-	currentRows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "created_at"}).
-		AddRow("00000000-0000-0000-0000-000000000001", "old@example.com", "Old Name", "pwd", "cus_123", time.Now())
-	otherRows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "created_at"}).
-		AddRow("00000000-0000-0000-0000-000000000002", "taken@example.com", "Other User", "pwd", "cus_456", time.Now())
+	currentRows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "token_version", "created_at"}).
+		AddRow("00000000-0000-0000-0000-000000000001", "old@example.com", "Old Name", "pwd", "cus_123", 1, time.Now())
+	otherRows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "token_version", "created_at"}).
+		AddRow("00000000-0000-0000-0000-000000000002", "taken@example.com", "Other User", "pwd", "cus_456", 1, time.Now())
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).WillReturnRows(currentRows)
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."token_version", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).WillReturnRows(currentRows)
 	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(email = .+\)$`).WillReturnRows(otherRows)
 
 	updateData := gin.H{"email": "taken@example.com"}
@@ -147,7 +147,7 @@ func TestHandler_Update_EmailExists(t *testing.T) {
 func TestHandler_Update_NotFound(t *testing.T) {
 	router, mock, _ := setupTestEnv(t)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."token_version", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).WillReturnError(sql.ErrNoRows)
 
 	req := httptest.NewRequest("PUT", "/account", bytes.NewBufferString(`{"name":"X","email":"test@example.com"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -167,7 +167,7 @@ func setupResetPasswordRouter(t *testing.T) (*gin.Engine, sqlmock.Sqlmock) {
 		c.Set("accountID", "00000000-0000-0000-0000-000000000001")
 		c.Next()
 	})
-	protected.POST("/update-password", handler.UpdatePassword)
+	protected.POST("/reset-password", handler.UpdatePassword)
 
 	return router, mock
 }
@@ -197,7 +197,7 @@ func TestHandler_ResetPassword_MissingFields(t *testing.T) {
 func TestHandler_ResetPassword_AccountNotFound(t *testing.T) {
 	router, mock := setupResetPasswordRouter(t)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."token_version", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).
 		WillReturnError(sql.ErrNoRows)
 
 	req := httptest.NewRequest("POST", "/account/reset-password", bytes.NewBufferString(`{"old_password":"secret123","new_password":"newpass456"}`))
@@ -215,9 +215,9 @@ func TestHandler_ResetPassword_InvalidPassword(t *testing.T) {
 	hash, err := bcrypt.GenerateFromPassword([]byte("correct_password"), bcrypt.DefaultCost)
 	assert.NoError(t, err)
 
-	rows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "created_at"}).
-		AddRow("00000000-0000-0000-0000-000000000001", "test@example.com", "Test User", string(hash), "cus_123", time.Now())
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).
+	rows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "token_version", "created_at"}).
+		AddRow("00000000-0000-0000-0000-000000000001", "test@example.com", "Test User", string(hash), "cus_123", 1, time.Now())
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."token_version", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).
 		WillReturnRows(rows)
 
 	req := httptest.NewRequest("POST", "/account/reset-password", bytes.NewBufferString(`{"old_password":"wrong_password","new_password":"newpass456"}`))
@@ -235,12 +235,16 @@ func TestHandler_ResetPassword_Success(t *testing.T) {
 	hash, err := bcrypt.GenerateFromPassword([]byte("secret123"), bcrypt.DefaultCost)
 	assert.NoError(t, err)
 
-	rows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "created_at"}).
-		AddRow("00000000-0000-0000-0000-000000000001", "test@example.com", "Test User", string(hash), "cus_123", time.Now())
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).
+	rows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "token_version", "created_at"}).
+		AddRow("00000000-0000-0000-0000-000000000001", "test@example.com", "Test User", string(hash), "cus_123", 1, time.Now())
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."token_version", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).
 		WillReturnRows(rows)
+	mock.ExpectBegin()
 	mock.ExpectExec(`^UPDATE "account" AS "a" SET`).
-		WillReturnResult(sqlmock.NewResult(1, 1))
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`^DELETE FROM "refresh_tokens"`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	req := httptest.NewRequest("POST", "/account/reset-password", bytes.NewBufferString(`{"old_password":"secret123","new_password":"newpass456"}`))
 	req.Header.Set("Content-Type", "application/json")

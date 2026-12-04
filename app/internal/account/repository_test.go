@@ -147,7 +147,7 @@ func TestRepository_UpdatePassword(t *testing.T) {
 	mock.ExpectExec(`^UPDATE "account" AS "a" SET`).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
-	err := repo.UpdatePassword(context.Background(), testID, "newhashed")
+	err := repo.ResetPasswordAndRevokeSessions(context.Background(), testID, "newhashed")
 
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -164,8 +164,8 @@ func TestRepository_UpdatePassword_Error(t *testing.T) {
 	mock.ExpectExec(`^UPDATE "account" AS "a" SET`).
 		WillReturnError(sql.ErrConnDone)
 
-	err := repo.UpdatePassword(context.Background(), testID, "newhashed")
-
+	err := repo.ResetPasswordAndRevokeSessions(context.Background(), testID, "newhashed")
+	
 	assert.ErrorIs(t, err, sql.ErrConnDone)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

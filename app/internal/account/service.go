@@ -28,7 +28,6 @@ var (
 	ErrInvalidPassword    = errors.New("invalid password")
 	ErrInvalidResetToken  = errors.New("invalid or expired token")
 	PasswordResetTokenTTL = 15 * time.Minute
-	RefreshTokenTTL       = utils.EnvDuration("TTL_REFRESH_TOKEN", time.Minute, 15*24*time.Hour)
 )
 
 type LicenseDeleter interface {
@@ -137,16 +136,10 @@ func (s *Service) ResetPasswordWithToken(ctx context.Context, tokenString string
 		return fmt.Errorf("failed to hash password: %w", err)
 	}
 
-	err = s.repo.UpdatePassword(ctx, accountID, string(hashed))
+	err = s.repo.ResetPasswordAndRevokeSessions(ctx, accountID, string(hashed))
 	if err != nil {
 		return fmt.Errorf("failed to update password: %w", err)
 	}
-
-	err = s.repo.IncrementTokenVersion(ctx, accountID)
-	if err != nil {
-		return fmt.Errorf("failed to increment token version: %w", err)
-	}
-
 	return nil
 }
 
@@ -173,9 +166,9 @@ func (s *Service) GenerateTokens(ctx context.Context, accountID uuid.UUID) (stri
 
 	refreshTokenRecord := &RefreshToken{
 		AccountID:    acc.AccountID,
-		HashToken:    hashedRefreshToken,
+		TokenHash:    hashedRefreshToken,
 		TokenVersion: acc.TokenVersion,
-		ExpiresAt:    time.Now().Add(RefreshTokenTTL),
+		ExpiresAt:    time.Now().Add(utils.EnvDuration("TTL_REFRESH_TOKEN", time.Minute, 15*24*time.Hour)),
 	}
 
 	err = s.repo.AddRefreshToken(ctx, refreshTokenRecord)
@@ -272,21 +265,16 @@ func (s *Service) UpdatePassword(ctx context.Context, id uuid.UUID, input Update
 		return err
 	}
 
-	err = s.repo.UpdatePassword(ctx, id, string(hashed))
-	if err != nil {
-		return err
-	}
-
-	err = s.repo.IncrementTokenVersion(ctx, id)
+	err = s.repo.ResetPasswordAndRevokeSessions(ctx, id, string(hashed))
 	if err != nil {
 		return err
 	}
 
 	return nil
-
 }
 
 func (s *Service) IsTokenVersionValid(ctx context.Context, accountID uuid.UUID, tokenVersion int) (bool, error) {
+	//TODO: Optimize this by caching the token version in Redis to avoid hitting the database for every request.
 	dbVersion, err := s.repo.GetTokenVersion(ctx, accountID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

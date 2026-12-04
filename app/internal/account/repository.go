@@ -2,7 +2,10 @@ package account
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
+	"strconv"
 	"time"
 
 	"tili/app/pkg/db"
@@ -69,12 +72,43 @@ func (r *Repository) FindByIDForProfile(ctx context.Context, id uuid.UUID) (*Acc
 	return &AccountProfileData{Email: a.Email}, nil
 }
 
-func (r *Repository) UpdatePassword(ctx context.Context, id uuid.UUID, newPassword string) error {
-	_, err := r.db.NewUpdate().Model((*Account)(nil)).
-		Set("password = ?", newPassword).
-		Where("account_id = ?", id).
-		Exec(ctx)
-	return err
+func (r *Repository) ResetPasswordAndRevokeSessions(ctx context.Context, accountID uuid.UUID, newPassword string) error {
+	err := r.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		res, err := tx.NewUpdate().
+			Model((*Account)(nil)).
+			Set("password = ?", newPassword).
+			Set("token_version = token_version + 1").
+			Where("account_id = ?", accountID).
+			Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to reset password and revoke sessions: %w", err)
+		}
+
+		rows, err := res.RowsAffected()
+		if err == nil && rows == 0 {
+			return ErrAccountNotFound
+		}
+
+		_, err = tx.NewDelete().
+			Model((*RefreshToken)(nil)).
+			Where("account_id = ?", accountID).
+			Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to delete refresh tokens: %w", err)
+		}
+
+		return nil
+	})
+
+	if err != nil {
+		return err
+	}
+
+	deleteErr := r.DeleteTokenVersionCache(ctx, accountID)
+	if deleteErr != nil {
+		log.Printf("Warning: failed to invalidate token version cache for %s: %v", accountID, deleteErr)
+	}
+	return nil
 }
 
 func (r *Repository) AddTokenInCache(ctx context.Context, token string, accountID uuid.UUID, ttl time.Duration) error {
@@ -105,17 +139,49 @@ func (r *Repository) GetDelAccountIDByToken(ctx context.Context, token string) (
 	return accountID, nil
 }
 
+func (r *Repository) DeleteTokenVersionCache(ctx context.Context, accountID uuid.UUID) error {
+	if r.cache == nil {
+		return nil
+	}
+	cacheKey := fmt.Sprintf("account:token_version:%s", accountID.String())
+	if err := r.cache.Del(ctx, cacheKey).Err(); err != nil {
+		return fmt.Errorf("failed to delete token version cache: %w", err)
+	}
+	return nil
+}
+
 func (r *Repository) GetTokenVersion(ctx context.Context, accountID uuid.UUID) (int, error) {
+	cacheKey := fmt.Sprintf("account:token_version:%s", accountID.String())
+
+	if r.cache != nil {
+		cachedVersion, err := r.cache.Get(ctx, cacheKey).Result()
+		if err == nil {
+			version, convErr := strconv.Atoi(cachedVersion)
+			if convErr == nil {
+				return version, nil
+			}
+			log.Printf("Warning: invalid cached token version %q for %s: %v", cachedVersion, accountID, convErr)
+		} else if !errors.Is(err, redis.Nil) {
+			log.Printf("Warning: failed to get token version from cache for %s: %v", accountID, err)
+		}
+	}
+
 	var version int
-	a := &Account{}
 	err := r.db.NewSelect().
-		Model(a).
+		Model((*Account)(nil)).
 		Column("token_version").
 		Where("account_id = ?", accountID).
 		Scan(ctx, &version)
 	if err != nil {
 		return 0, err
 	}
+
+	if r.cache != nil {
+		if setErr := r.cache.Set(ctx, cacheKey, strconv.Itoa(version), 15*time.Minute).Err(); setErr != nil {
+			log.Printf("Warning: failed to set token version cache for %s: %v", accountID, setErr)
+		}
+	}
+
 	return version, nil
 }
 
@@ -123,18 +189,6 @@ func (r *Repository) AddRefreshToken(ctx context.Context, rt *RefreshToken) erro
 	_, err := r.db.NewInsert().Model(rt).Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to insert refresh token: %w", err)
-	}
-	return nil
-}
-
-func (r *Repository) IncrementTokenVersion(ctx context.Context, accountID uuid.UUID) error {
-	_, err := r.db.NewUpdate().
-		Model((*Account)(nil)).
-		Set("token_version = token_version + 1").
-		Where("account_id = ?", accountID).
-		Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to increment token version: %w", err)
 	}
 	return nil
 }

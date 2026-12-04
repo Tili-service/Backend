@@ -24,7 +24,7 @@ type RefreshToken struct {
 
 	ID           uuid.UUID `bun:"id,pk,type:uuid,default:gen_random_uuid()" json:"-"`
 	AccountID    uuid.UUID `bun:"account_id,type:uuid,notnull"              json:"-"`
-	HashToken    string    `bun:"token_hash,notnull"                        json:"-"`
+	TokenHash    string    `bun:"token_hash,notnull"                        json:"-"`
 	TokenVersion int       `bun:"token_version,notnull"                     json:"-"`
 	ExpiresAt    time.Time `bun:"expires_at,notnull"                        json:"-"`
 	CreatedAt    time.Time `bun:"created_at,default:current_timestamp"      json:"-"`

@@ -295,6 +295,11 @@ func (h *Handler) UpdatePassword(c *gin.Context) {
 	}
 
 	tokens, err := h.service.GenerateTokens(c.Request.Context(), accountID)
+	if err != nil {
+		log.Printf("Internal error while generating tokens: %s", err.Error())
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "internal server error"})
+		return
+	}
 
 	c.JSON(http.StatusOK, UpdatePasswordResponse{
 		Message:        "password updated successfully",

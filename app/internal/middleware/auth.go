@@ -26,13 +26,10 @@ func AccountAuthMiddleware(checker TokenVersionChecker) gin.HandlerFunc {
 
 		claims, err := token.ValidateAccountToken(authorizationHeader)
 		if err != nil {
-			log.Printf("CLAIM NOT OK: %v", err)
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired token"})
 			c.Abort()
 			return
 		}
-
-		log.Printf("CLAIM OK")
 
 		if checker != nil {
 			valid, err := checker.IsTokenVersionValid(c.Request.Context(), claims.AccountID, claims.TokenVersion)

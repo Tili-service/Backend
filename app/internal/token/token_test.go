@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAccountToken(t *testing.T) {
@@ -18,7 +19,7 @@ func TestAccountToken(t *testing.T) {
 	assert.NotEmpty(t, token)
 
 	claims, err := ValidateAccountToken(token)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, accountID, claims.AccountID)
 	assert.Equal(t, "Test User", claims.Name)
 	assert.Equal(t, "test@example.com", claims.Email)

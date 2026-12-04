@@ -30,7 +30,7 @@ type UpdatePasswordInput struct {
 }
 
 type UpdatePasswordResponse struct {
-	Message  string `json:"message" example:"password updated successfully"`
+	Message      string `json:"message" example:"password updated successfully"`
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
 }

@@ -89,7 +89,7 @@ func TestRepository_FindByEmail(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-	func TestRepository_Delete(t *testing.T) {
+func TestRepository_Delete(t *testing.T) {
 	bunDB, mock := setupMockDB(t)
 	defer bunDB.Close()
 

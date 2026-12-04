@@ -45,7 +45,6 @@ func setupAccountService(t *testing.T, licErr error) (*Service, sqlmock.Sqlmock,
 	return svc, mock, cleanup
 }
 
-
 func TestServiceExists_Branches(t *testing.T) {
 	testID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 

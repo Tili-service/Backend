@@ -24,14 +24,6 @@ const (
 	UserLevel  AccessLevel = 4
 )
 
-type AccountClaims struct {
-	AccountID    uuid.UUID
-	Name         string
-	Email        string
-	CustomerID   string
-	TokenVersion int
-}
-
 type ProfileClaims struct {
 	ProfileID   uuid.UUID
 	Name        string
@@ -71,55 +63,27 @@ func HashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func ValidateAccountToken(tokenString string) (AccountClaims, error) {
-	tokenString = strings.TrimPrefix(tokenString, "Bearer ")
+func ValidateAccountToken(tokenString string) (JWTAccountClaims, error) {
+	tokenString = strings.TrimSpace(strings.TrimPrefix(tokenString, "Bearer "))
 
-	t, err := jwt.ParseWithClaims(tokenString, &jwt.MapClaims{}, func(t *jwt.Token) (interface{}, error) {
+	var claims JWTAccountClaims
+	t, err := jwt.ParseWithClaims(tokenString, &claims, func(t *jwt.Token) (interface{}, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
+		}
 		return secretKey, nil
 	})
 	if err != nil {
-		return AccountClaims{}, fmt.Errorf("invalid token: %w", err)
+		return JWTAccountClaims{}, fmt.Errorf("invalid token: %w", err)
 	}
 	if !t.Valid {
-		return AccountClaims{}, fmt.Errorf("token is not valid")
+		return JWTAccountClaims{}, fmt.Errorf("token is not valid")
+	}
+	if claims.AccountID == uuid.Nil {
+		return JWTAccountClaims{}, fmt.Errorf("missing accountID in token")
 	}
 
-	claims, ok := t.Claims.(*jwt.MapClaims)
-	if !ok {
-		return AccountClaims{}, fmt.Errorf("invalid claims")
-	}
-
-	accountID, ok := (*claims)["accountID"].(string)
-	if !ok {
-		return AccountClaims{}, fmt.Errorf("accountID not found in token")
-	}
-
-	name, ok := (*claims)["name"].(string)
-	if !ok {
-		return AccountClaims{}, fmt.Errorf("name not found or invalid in token")
-	}
-	email, ok := (*claims)["email"].(string)
-	if !ok {
-		return AccountClaims{}, fmt.Errorf("email not found or invalid in token")
-	}
-	tokenVersion, ok := (*claims)["tokenVersion"].(int)
-	if !ok {
-		return AccountClaims{}, fmt.Errorf("tokenVersion not found or invalid in token")
-	}
-	customerID := ""
-	if rawCustomerID, exists := (*claims)["customerID"]; exists {
-		if cid, ok := rawCustomerID.(string); ok {
-			customerID = cid
-		}
-	}
-
-	return AccountClaims{
-		AccountID:    uuid.MustParse(accountID),
-		Name:         name,
-		Email:        email,
-		CustomerID:   customerID,
-		TokenVersion: tokenVersion,
-	}, nil
+	return claims, nil
 }
 
 func CreateProfileToken(profileID uuid.UUID, name string, levelAccess int, storeID uuid.UUID) (string, error) {

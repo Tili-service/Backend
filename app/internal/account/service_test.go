@@ -139,7 +139,7 @@ func TestServiceResetPassword_AccountNotFound(t *testing.T) {
 	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(account_id = .+\)$`).
 		WillReturnError(sql.ErrNoRows)
 
-	err := svc.ResetPassword(context.Background(), testID, ResetPasswordInput{OldPassword: "old", NewPassword: "newpass456"})
+	err := svc.UpdatePassword(context.Background(), testID, UpdatePasswordInput{OldPassword: "old", NewPassword: "newpass456"})
 
 	assert.ErrorIs(t, err, ErrAccountNotFound)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -159,7 +159,7 @@ func TestServiceResetPassword_WrongOldPassword(t *testing.T) {
 	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(account_id = .+\)$`).
 		WillReturnRows(rows)
 
-	err = svc.ResetPassword(context.Background(), testID, ResetPasswordInput{OldPassword: "wrong", NewPassword: "newpass456"})
+	err = svc.UpdatePassword(context.Background(), testID, UpdatePasswordInput{OldPassword: "wrong", NewPassword: "newpass456"})
 
 	assert.ErrorIs(t, err, ErrInvalidPassword)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -181,7 +181,7 @@ func TestServiceResetPassword_Success(t *testing.T) {
 	mock.ExpectExec(`^UPDATE "account" AS "a" SET`).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
-	err = svc.ResetPassword(context.Background(), testID, ResetPasswordInput{OldPassword: "secret123", NewPassword: "newpass456"})
+	err = svc.UpdatePassword(context.Background(), testID, UpdatePasswordInput{OldPassword: "secret123", NewPassword: "newpass456"})
 
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())

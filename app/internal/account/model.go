@@ -24,9 +24,15 @@ type UpdateAccountInput struct {
 	Email *string `json:"email,omitempty" binding:"required,email"`
 }
 
-type ResetPasswordInput struct {
+type UpdatePasswordInput struct {
 	OldPassword string `json:"old_password" binding:"required"`
 	NewPassword string `json:"new_password" binding:"required,min=6"`
+}
+
+type UpdatePasswordResponse struct {
+	Message  string `json:"message" example:"password updated successfully"`
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
 }
 
 type ResetPasswordTokenInput struct {
@@ -40,4 +46,8 @@ type ResetPasswordTokenCheckInput struct {
 type ResetPasswordInputWithToken struct {
 	Token    string `json:"token" binding:"required"`
 	Password string `json:"password" binding:"required,min=6"`
+}
+
+type ErrorResponse struct {
+	Error string `json:"error" example:"invalid input"`
 }

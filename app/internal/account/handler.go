@@ -37,10 +37,10 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 		protected := accountRoutes.Group("")
 		protected.Use(middleware.AccountAuthMiddleware(h.service))
 		{
-			protected.GET("", h.GetAccount)                    // GET /account
-			protected.DELETE("", h.Delete)                     // DELETE /account
-			protected.PUT("", h.Update)                        // PUT /account
-			protected.POST("/reset-password", h.ResetPassword) // POST /account/reset-password
+			protected.GET("", h.GetAccount)                      // GET /account
+			protected.DELETE("", h.Delete)                       // DELETE /account
+			protected.PUT("", h.Update)                          // PUT /account
+			protected.POST("/update-password", h.UpdatePassword) // POST /account/update-password
 		}
 	}
 }
@@ -252,43 +252,51 @@ func (h *Handler) Update(c *gin.Context) {
 	c.JSON(http.StatusOK, acc)
 }
 
-// ResetPassword changes the password of the currently authenticated account
+// TODO(NOA): Pensez à modifier l'appel API coté frontend
+
+// Update Password changes the password of the currently authenticated account
 // @Summary      Change account password
 // @Description  Changes the password of the currently authenticated account. Requires the current password.
 // @Tags         account
 // @Accept       json
 // @Produce      json
 // @Security     AccountToken
-// @Param        body body      ResetPasswordInput true "Password change payload"
-// @Success      200  {object}  map[string]interface{}
-// @Failure      400  {object}  map[string]interface{}
-// @Failure      401  {object}  map[string]interface{}
-// @Failure      404  {object}  map[string]interface{}
-// @Failure      500  {object}  map[string]interface{}
-// @Router       /account/reset-password [post]
-func (h *Handler) ResetPassword(c *gin.Context) {
+// @Param        body body      UpdatePasswordInput true "Password change payload"
+// @Success      200  {object}  UpdatePasswordResponse
+// @Failure      400  {object}  ErrorResponse
+// @Failure      401  {object}  ErrorResponse
+// @Failure      404  {object}  ErrorResponse
+// @Failure      500  {object}  ErrorResponse
+// @Router       /account/update-password [post]
+func (h *Handler) UpdatePassword(c *gin.Context) {
 	accountID, err := uuid.Parse(c.GetString("accountID"))
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid account ID"})
 		return
 	}
-	var input ResetPasswordInput
+	var input UpdatePasswordInput
 	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "invalid input"})
 		return
 	}
-	err = h.service.ResetPassword(c.Request.Context(), accountID, input)
+	err = h.service.UpdatePassword(c.Request.Context(), accountID, input)
 	if err != nil {
 		if errors.Is(err, ErrAccountNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			c.JSON(http.StatusNotFound, ErrorResponse{Error: ErrAccountNotFound.Error()})
 			return
 		}
 		if errors.Is(err, ErrInvalidPassword) {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid password"})
+			c.JSON(http.StatusUnauthorized, ErrorResponse{Error: ErrInvalidPassword.Error()})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		log.Printf("Internal error while updating password: %s", err.Error())
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "internal server error"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "password updated successfully"})
+	// TODO(NOA): Implementer la generation d'un nouveau token & refresh token
+	c.JSON(http.StatusOK, UpdatePasswordResponse{
+		Message:      "password updated successfully",
+		AccessToken:  "",
+		RefreshToken: "",
+	})
 }

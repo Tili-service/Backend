@@ -167,7 +167,7 @@ func setupResetPasswordRouter(t *testing.T) (*gin.Engine, sqlmock.Sqlmock) {
 		c.Set("accountID", "00000000-0000-0000-0000-000000000001")
 		c.Next()
 	})
-	protected.POST("/reset-password", handler.ResetPassword)
+	protected.POST("/update-password", handler.UpdatePassword)
 
 	return router, mock
 }

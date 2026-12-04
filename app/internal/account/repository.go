@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"tili/app/pkg/db"
@@ -116,4 +117,16 @@ func (r *Repository) GetTokenVersion(ctx context.Context, accountID uuid.UUID) (
 		return 0, err
 	}
 	return version, nil
+}
+
+func (r *Repository) IncrementTokenVersion(ctx context.Context, accountID uuid.UUID) error {
+	_, err := r.db.NewUpdate().
+		Model((*Account)(nil)).
+		Set("token_version = token_version + 1").
+		Where("account_id = ?", accountID).
+		Exec(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to increment token version: %w", err)
+	}
+	return nil
 }

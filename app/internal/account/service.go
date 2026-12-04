@@ -140,6 +140,11 @@ func (s *Service) ResetPasswordWithToken(ctx context.Context, tokenString string
 		return fmt.Errorf("failed to update password: %w", err)
 	}
 
+	err = s.repo.IncrementTokenVersion(ctx, accountID)
+	if err != nil {
+		return fmt.Errorf("failed to increment token version: %w", err)
+	}
+
 	return nil
 }
 
@@ -211,7 +216,7 @@ func (s *Service) GetByID(ctx context.Context, id uuid.UUID) (*Account, error) {
 	return s.repo.FindByID(ctx, id)
 }
 
-func (s *Service) ResetPassword(ctx context.Context, id uuid.UUID, input ResetPasswordInput) error {
+func (s *Service) UpdatePassword(ctx context.Context, id uuid.UUID, input UpdatePasswordInput) error {
 	acc, err := s.repo.FindByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -229,7 +234,18 @@ func (s *Service) ResetPassword(ctx context.Context, id uuid.UUID, input ResetPa
 		return err
 	}
 
-	return s.repo.UpdatePassword(ctx, id, string(hashed))
+	err = s.repo.UpdatePassword(ctx, id, string(hashed))
+	if err != nil {
+		return err
+	}
+
+	err = s.repo.IncrementTokenVersion(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	return nil
+
 }
 
 func (s *Service) IsTokenVersionValid(ctx context.Context, accountID uuid.UUID, tokenVersion int) (bool, error) {

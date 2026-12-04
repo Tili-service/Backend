@@ -40,7 +40,7 @@ func AccountAuthMiddleware(checker TokenVersionChecker) gin.HandlerFunc {
 				return
 			}
 			if !valid {
-				log.Printf("Token version missmatch for account %s: token version %d is not valid", claims.AccountID, claims.TokenVersion)
+				log.Printf("Token version mismatch for account %s: token version %d is not valid", claims.AccountID, claims.TokenVersion)
 				c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired token"})
 				c.Abort()
 				return

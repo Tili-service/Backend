@@ -235,16 +235,30 @@ func TestHandler_ResetPassword_Success(t *testing.T) {
 	hash, err := bcrypt.GenerateFromPassword([]byte("secret123"), bcrypt.DefaultCost)
 	assert.NoError(t, err)
 
-	rows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "token_version", "created_at"}).
-		AddRow("00000000-0000-0000-0000-000000000001", "test@example.com", "Test User", string(hash), "cus_123", 1, time.Now())
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."token_version", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '00000000-0000-0000-0000-000000000001')`)).
-		WillReturnRows(rows)
+	accountID := "00000000-0000-0000-0000-000000000001"
+	refreshTokenID := "00000000-0000-0000-0000-000000000010"
+	selectQuery := regexp.QuoteMeta(`SELECT "a"."account_id", "a"."email", "a"."password", "a"."name", "a"."stripe_customer_id", "a"."token_version", "a"."created_at" FROM "account" AS "a" WHERE (account_id = '` + accountID + `')`)
+	createdAt := time.Now()
+
+	initialRows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "token_version", "created_at"}).
+		AddRow(accountID, "test@example.com", "Test User", string(hash), "cus_123", 1, createdAt)
+	mock.ExpectQuery(selectQuery).
+		WillReturnRows(initialRows)
+
 	mock.ExpectBegin()
 	mock.ExpectQuery(`^UPDATE "account" AS "a" SET .* RETURNING token_version`).
 		WillReturnRows(sqlmock.NewRows([]string{"token_version"}).AddRow(2))
 	mock.ExpectExec(`^DELETE FROM "refresh_tokens"`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
+
+	refreshedRows := sqlmock.NewRows([]string{"account_id", "email", "name", "password", "stripe_customer_id", "token_version", "created_at"}).
+		AddRow(accountID, "test@example.com", "Test User", string(hash), "cus_123", 2, createdAt)
+	mock.ExpectQuery(selectQuery).
+		WillReturnRows(refreshedRows)
+
+	mock.ExpectQuery(`^INSERT INTO "refresh_tokens"`).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(refreshTokenID, time.Now()))
 
 	req := httptest.NewRequest("POST", "/account/reset-password", bytes.NewBufferString(`{"old_password":"secret123","new_password":"newpass456"}`))
 	req.Header.Set("Content-Type", "application/json")

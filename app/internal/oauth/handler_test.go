@@ -23,7 +23,7 @@ import (
 func setupTestRouter(storeSvc *store.Service) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	handler := NewHandler(storeSvc)
+	handler := NewHandler(storeSvc, nil)
 	handler.RegisterRoutes(r)
 	return r
 }

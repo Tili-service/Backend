@@ -4,9 +4,11 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"tili/app/internal/utils"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -40,7 +42,8 @@ func CreateAccountToken(accountID uuid.UUID, name, email string, customerID stri
 			"customerID":   customerID,
 			"tokenVersion": tokenVersion,
 			"type":         "account",
-			"exp":          time.Now().Add(time.Hour * 24).Unix(),
+			"iat":          time.Now().Unix(),
+			"exp":          time.Now().Add(utils.EnvDuration("TTL_ACCESS_TOKEN", time.Minute, 5)).Unix(),
 		})
 
 	tokenString, err := t.SignedString(secretKey)
@@ -74,6 +77,9 @@ func ValidateAccountToken(tokenString string) (JWTAccountClaims, error) {
 		return secretKey, nil
 	})
 	if err != nil {
+		if errors.Is(err, jwt.ErrTokenExpired) {
+			return JWTAccountClaims{}, fmt.Errorf("token has expired: %w", err)
+		}
 		return JWTAccountClaims{}, fmt.Errorf("invalid token: %w", err)
 	}
 	if !t.Valid {

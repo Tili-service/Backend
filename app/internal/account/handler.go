@@ -286,7 +286,7 @@ func (h *Handler) UpdatePassword(c *gin.Context) {
 			return
 		}
 		if errors.Is(err, ErrInvalidPassword) {
-			c.JSON(http.StatusUnauthorized, ErrorResponse{Error: ErrInvalidPassword.Error()})
+			c.JSON(http.StatusForbidden, ErrorResponse{Error: ErrInvalidPassword.Error()})
 			return
 		}
 		log.Printf("Internal error while updating password: %s", err.Error())

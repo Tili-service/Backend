@@ -225,7 +225,7 @@ func TestHandler_ResetPassword_InvalidPassword(t *testing.T) {
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusUnauthorized, w.Code)
+	assert.Equal(t, http.StatusForbidden, w.Code)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 

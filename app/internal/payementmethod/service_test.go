@@ -31,7 +31,7 @@ func TestService_Update_NotFound(t *testing.T) {
 	repo := NewRepository(&db.Db{DB: bunDB})
 	svc := NewService(repo)
 
-	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(payement_method_id = .+\)$`).WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(payment_method_id = .+\)$`).WillReturnError(sql.ErrNoRows)
 
 	pmID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	_, err := svc.Update(context.Background(), pmID, PayementMethod{Name: "Card"})
@@ -63,7 +63,7 @@ func TestService_GetAll_Success(t *testing.T) {
 	svc := NewService(repo)
 
 	pmID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-	rows := sqlmock.NewRows([]string{"payement_method_id", "name", "is_active"}).AddRow(pmID, "Card", true)
+	rows := sqlmock.NewRows([]string{"payment_method_id", "name", "is_active"}).AddRow(pmID, "Card", true)
 	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(is_active = .*\)$`).WillReturnRows(rows)
 
 	list, err := svc.GetAll(context.Background())
@@ -81,7 +81,7 @@ func TestService_DeleteByID_NotFound(t *testing.T) {
 	repo := NewRepository(&db.Db{DB: bunDB})
 	svc := NewService(repo)
 
-	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(payement_method_id = .+\)$`).WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(payment_method_id = .+\)$`).WillReturnError(sql.ErrNoRows)
 
 	pmID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	err := svc.DeleteByID(context.Background(), pmID)
@@ -97,7 +97,7 @@ func TestService_Reactivate_NotFound(t *testing.T) {
 	repo := NewRepository(&db.Db{DB: bunDB})
 	svc := NewService(repo)
 
-	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(payement_method_id = .+\)$`).WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(payment_method_id = .+\)$`).WillReturnError(sql.ErrNoRows)
 
 	pmID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	err := svc.Reactivate(context.Background(), pmID)

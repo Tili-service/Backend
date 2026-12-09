@@ -43,10 +43,9 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 	oauthRoutes := router.Group("/oauth")
 	accountRoutes := oauthRoutes.Group("")
 	accountRoutes.Use(middleware.AccountAuthMiddleware())
-	accountRoutes.GET("/login", h.login)          // GET /oauth/login
-	oauthRoutes.GET("/callback", h.OAuthCallback) // GET /oauth/callback
-	oauthRoutes.POST("/refresh", h.RefreshToken)  // POST /oauth/refresh
-	oauthRoutes.GET("/refresh", h.RefreshToken)   // GET /oauth/refresh
+	accountRoutes.GET("/login", h.login)           // GET /oauth/login
+	accountRoutes.POST("/refresh", h.RefreshToken) // POST /oauth/refresh
+	oauthRoutes.GET("/callback", h.OAuthCallback)  // GET /oauth/callback
 }
 
 func isSecure() bool {
@@ -116,18 +115,27 @@ func (h *Handler) login(c *gin.Context) {
 
 // RefreshToken refreshes the SumUp access token using the shop ID
 // @Summary      Refresh SumUp access token
-// @Description  Refreshes the SumUp access token using the stored refresh token for the given store ID.
+// @Description  Refreshes the SumUp access token using the stored refresh token for the given store ID. Only the store owner can refresh. Tokens are never returned.
 // @Tags         oauth
 // @Accept       json
 // @Produce      json
+// @Security     AccountToken
 // @Param        store_id query string false "Store ID (query param)"
 // @Param        request body map[string]string false "JSON Body with store_id"
 // @Success      200 {object} map[string]interface{}
 // @Failure      400 {object} map[string]string
+// @Failure      401 {object} map[string]string
+// @Failure      403 {object} map[string]string
 // @Failure      404 {object} map[string]string
 // @Failure      500 {object} map[string]string
 // @Router       /oauth/refresh [post]
 func (h *Handler) RefreshToken(c *gin.Context) {
+	accountID, err := uuid.Parse(c.GetString("accountID"))
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid account ID"})
+		return
+	}
+
 	var storeID uuid.UUID
 	storeIDStr := c.Query("store_id")
 
@@ -159,6 +167,11 @@ func (h *Handler) RefreshToken(c *gin.Context) {
 		return
 	}
 
+	if storeEntity.BuyerID != accountID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "you are not the owner of this store"})
+		return
+	}
+
 	if storeEntity.SumupRefreshToken == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "no refresh token available for this store"})
 		return
@@ -182,9 +195,8 @@ func (h *Handler) RefreshToken(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"message":      "Token refreshed successfully",
-		"access_token": newToken.AccessToken,
-		"store":        updatedStore,
+		"message": "Token refreshed successfully",
+		"store":   updatedStore,
 	})
 }
 

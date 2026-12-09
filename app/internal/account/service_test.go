@@ -153,60 +153,6 @@ func TestServiceExists_Branches(t *testing.T) {
 	})
 }
 
-func TestServiceFullDelete_FindStoresError(t *testing.T) {
-	svc, mock, cleanup := setupAccountService(t, nil)
-	defer cleanup()
-
-	testID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-
-	mock.ExpectQuery(`^SELECT .* FROM "store" AS "s" WHERE \(buyer_id = .+\)$`).WillReturnError(sql.ErrConnDone)
-
-	err := svc.FullDelete(context.Background(), testID)
-
-	assert.EqualError(t, err, "failed to find stores")
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestServiceFullDelete_SuccessWithStore(t *testing.T) {
-	svc, mock, cleanup := setupAccountService(t, nil)
-	defer cleanup()
-
-	testID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-	storeID := uuid.MustParse("00000000-0000-0000-0000-000000000002")
-
-	storeRows := sqlmock.NewRows([]string{"store_id", "name", "buyer_id", "licence_id", "date_creation", "numero_tva", "siret"}).
-		AddRow(storeID, "Store", testID, uuid.New(), time.Now(), "", "")
-	mock.ExpectQuery(`^SELECT .* FROM "store" AS "s" WHERE \(buyer_id = .+\)$`).WillReturnRows(storeRows)
-
-	mock.ExpectExec(`^DELETE FROM "profile" AS "p" WHERE \(store_id = .+\)$`).WillReturnResult(sqlmock.NewResult(1, 1))
-	storeByIDRows := sqlmock.NewRows([]string{"store_id", "name", "buyer_id", "licence_id", "date_creation", "numero_tva", "siret"}).
-		AddRow(storeID, "Store", testID, uuid.New(), time.Now(), "", "")
-	mock.ExpectQuery(`^SELECT .* FROM "store" AS "s" WHERE \(store_id = .+\)$`).WillReturnRows(storeByIDRows)
-	mock.ExpectExec(`^DELETE FROM "store" AS "s" WHERE \(store_id = .+\)$`).WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectExec(`^DELETE FROM "account" AS "a" WHERE \(account_id = .+\)$`).WillReturnResult(sqlmock.NewResult(1, 1))
-
-	err := svc.FullDelete(context.Background(), testID)
-
-	assert.NoError(t, err)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestServiceFullDelete_LicenseDeleteError(t *testing.T) {
-	licErr := errors.New("license delete failed")
-	svc, mock, cleanup := setupAccountService(t, licErr)
-	defer cleanup()
-
-	testID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-
-	storeRows := sqlmock.NewRows([]string{"store_id", "name", "buyer_id", "licence_id", "date_creation", "numero_tva", "siret"})
-	mock.ExpectQuery(`^SELECT .* FROM "store" AS "s" WHERE \(buyer_id = .+\)$`).WillReturnRows(storeRows)
-
-	err := svc.FullDelete(context.Background(), testID)
-
-	assert.EqualError(t, err, "license delete failed")
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
 func TestServiceResetPassword_AccountNotFound(t *testing.T) {
 	svc, mock, cleanup := setupAccountService(t, nil)
 	defer cleanup()
@@ -310,5 +256,57 @@ func TestServiceUpdate_EmailExists(t *testing.T) {
 	_, err := svc.Update(context.Background(), testID, UpdateAccountInput{Email: &takenEmail})
 
 	assert.ErrorIs(t, err, ErrEmailExists)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestServiceFullDelete_DeletesEverythingInOneTransaction(t *testing.T) {
+	svc, mock, cleanup := setupAccountService(t, nil)
+	defer cleanup()
+
+	testID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`^DELETE FROM store WHERE \(buyer_id = .+\)$`).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`^DELETE FROM licence WHERE \(account_id = .+\)$`).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`^DELETE FROM "account" AS "a" WHERE \(account_id = .+\)$`).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	err := svc.FullDelete(context.Background(), testID)
+
+	assert.NoError(t, err)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestServiceFullDelete_RollsBackWhenStoreDeleteFails(t *testing.T) {
+	svc, mock, cleanup := setupAccountService(t, nil)
+	defer cleanup()
+
+	testID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`^DELETE FROM store WHERE \(buyer_id = .+\)$`).WillReturnError(errors.New("fk violation"))
+	mock.ExpectRollback()
+
+	err := svc.FullDelete(context.Background(), testID)
+
+	assert.EqualError(t, err, "fk violation")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestServiceFullDelete_RollsBackWhenAccountDeleteFails(t *testing.T) {
+	svc, mock, cleanup := setupAccountService(t, nil)
+	defer cleanup()
+
+	testID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`^DELETE FROM store WHERE \(buyer_id = .+\)$`).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`^DELETE FROM licence WHERE \(account_id = .+\)$`).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`^DELETE FROM "account" AS "a" WHERE \(account_id = .+\)$`).WillReturnError(sql.ErrConnDone)
+	mock.ExpectRollback()
+
+	err := svc.FullDelete(context.Background(), testID)
+
+	assert.ErrorIs(t, err, sql.ErrConnDone)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

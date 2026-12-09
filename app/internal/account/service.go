@@ -233,29 +233,7 @@ func (s *Service) Exists(ctx context.Context, accountID uuid.UUID) (bool, error)
 }
 
 func (s *Service) FullDelete(ctx context.Context, id uuid.UUID) error {
-	stores, err := s.storeService.FindByBuyerID(ctx, id)
-	if err != nil {
-		return errors.New("failed to find stores")
-	}
-
-	for _, st := range stores {
-		if err := s.profileService.DeleteByStoreID(ctx, st.StoreID); err != nil {
-			return err
-		}
-		if err := s.storeService.Delete(ctx, st.StoreID); err != nil {
-			return err
-		}
-	}
-
-	if err := s.licenseService.DeleteByAccountID(ctx, id); err != nil {
-		return err
-	}
-
-	if err := s.repo.Delete(ctx, id); err != nil {
-		return err
-	}
-
-	return nil
+	return s.repo.DeleteWithStores(ctx, id)
 }
 
 func (s *Service) Update(ctx context.Context, id uuid.UUID, input UpdateAccountInput) (*Account, error) {

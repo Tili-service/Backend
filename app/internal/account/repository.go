@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"tili/app/pkg/cache"
 	"tili/app/pkg/db"
 
 	"github.com/google/uuid"
@@ -50,6 +51,29 @@ func (r *Repository) FindByEmail(ctx context.Context, email string) (*Account, e
 func (r *Repository) Delete(ctx context.Context, id uuid.UUID) error {
 	_, err := r.db.NewDelete().Model(&Account{}).Where("account_id = ?", id).Exec(ctx)
 	return err
+}
+
+// DeleteWithStores removes the account, its stores and its licences in one
+// transaction. Deleting a store cascades to its profiles, catalogs,
+// categories, items and sales, so a failure leaves nothing half-deleted.
+func (r *Repository) DeleteWithStores(ctx context.Context, id uuid.UUID) error {
+	err := r.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if _, err := tx.NewDelete().TableExpr("store").Where("buyer_id = ?", id).Exec(ctx); err != nil {
+			return err
+		}
+		if _, err := tx.NewDelete().TableExpr("licence").Where("account_id = ?", id).Exec(ctx); err != nil {
+			return err
+		}
+		_, err := tx.NewDelete().Model((*Account)(nil)).Where("account_id = ?", id).Exec(ctx)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for _, prefix := range []string{"store:", "license:", "catalog:"} {
+		_ = cache.DeletePrefix(ctx, r.cache, prefix)
+	}
+	return nil
 }
 
 func (r *Repository) Update(ctx context.Context, a *Account) (*Account, error) {

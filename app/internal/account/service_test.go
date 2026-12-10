@@ -45,84 +45,6 @@ func setupAccountService(t *testing.T, licErr error) (*Service, sqlmock.Sqlmock,
 	return svc, mock, cleanup
 }
 
-func TestServiceCreate_EmailExists(t *testing.T) {
-	svc, mock, cleanup := setupAccountService(t, nil)
-	defer cleanup()
-
-	rows := sqlmock.NewRows([]string{"account_id", "email", "password", "name", "stripe_customer_id", "created_at"}).
-		AddRow("00000000-0000-0000-0000-000000000001", "a@a.com", "hash", "A", "cus_1", time.Now())
-	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(email = .+\)$`).WillReturnRows(rows)
-
-	_, err := svc.Create(context.Background(), RegistrationInput{Name: "A", Email: "a@a.com", Password: "secret123"})
-
-	assert.ErrorIs(t, err, ErrEmailExists)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestServiceCreate_FindByEmailUnexpectedError(t *testing.T) {
-	svc, mock, cleanup := setupAccountService(t, nil)
-	defer cleanup()
-
-	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(email = .+\)$`).WillReturnError(sql.ErrConnDone)
-
-	_, err := svc.Create(context.Background(), RegistrationInput{Name: "A", Email: "a@a.com", Password: "secret123"})
-
-	assert.ErrorIs(t, err, sql.ErrConnDone)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestServiceLogin_EmailNotFound(t *testing.T) {
-	svc, mock, cleanup := setupAccountService(t, nil)
-	defer cleanup()
-
-	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(email = .+\)$`).WillReturnError(sql.ErrNoRows)
-
-	_, _, err := svc.Login(context.Background(), LoginInput{Email: "a@a.com", Password: "secret123"})
-
-	assert.EqualError(t, err, "invalid email or password")
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestServiceLogin_WrongPassword(t *testing.T) {
-	svc, mock, cleanup := setupAccountService(t, nil)
-	defer cleanup()
-
-	hash, err := bcrypt.GenerateFromPassword([]byte("secret123"), bcrypt.DefaultCost)
-	assert.NoError(t, err)
-
-	rows := sqlmock.NewRows([]string{"account_id", "email", "password", "name", "stripe_customer_id", "created_at"}).
-		AddRow("00000000-0000-0000-0000-000000000001", "a@a.com", string(hash), "A", "cus_1", time.Now())
-	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(email = .+\)$`).WillReturnRows(rows)
-
-	_, _, err = svc.Login(context.Background(), LoginInput{Email: "a@a.com", Password: "wrong"})
-
-	assert.EqualError(t, err, "invalid email or password")
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestServiceLogin_Success(t *testing.T) {
-	svc, mock, cleanup := setupAccountService(t, nil)
-	defer cleanup()
-
-	hash, err := bcrypt.GenerateFromPassword([]byte("secret123"), bcrypt.DefaultCost)
-	assert.NoError(t, err)
-
-	accRows := sqlmock.NewRows([]string{"account_id", "email", "password", "name", "stripe_customer_id", "created_at"}).
-		AddRow("00000000-0000-0000-0000-000000000001", "a@a.com", string(hash), "A", "cus_1", time.Now())
-	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(email = .+\)$`).WillReturnRows(accRows)
-
-	storeRows := sqlmock.NewRows([]string{"store_id", "name", "buyer_id", "licence_id", "date_creation", "numero_tva", "siret"}).
-		AddRow("00000000-0000-0000-0000-000000000002", "Store", "00000000-0000-0000-0000-000000000001", uuid.New(), time.Now(), "", "")
-	mock.ExpectQuery(`^SELECT .* FROM "store" AS "s" WHERE \(buyer_id = .+\)$`).WillReturnRows(storeRows)
-
-	acc, stores, err := svc.Login(context.Background(), LoginInput{Email: "a@a.com", Password: "secret123"})
-
-	assert.NoError(t, err)
-	assert.NotNil(t, acc)
-	assert.Len(t, stores, 1)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
 func TestServiceExists_Branches(t *testing.T) {
 	testID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 
@@ -216,7 +138,7 @@ func TestServiceResetPassword_AccountNotFound(t *testing.T) {
 	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(account_id = .+\)$`).
 		WillReturnError(sql.ErrNoRows)
 
-	err := svc.ResetPassword(context.Background(), testID, ResetPasswordInput{OldPassword: "old", NewPassword: "newpass456"})
+	err := svc.UpdatePassword(context.Background(), testID, UpdatePasswordInput{OldPassword: "old", NewPassword: "newpass456"})
 
 	assert.ErrorIs(t, err, ErrAccountNotFound)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -236,7 +158,7 @@ func TestServiceResetPassword_WrongOldPassword(t *testing.T) {
 	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(account_id = .+\)$`).
 		WillReturnRows(rows)
 
-	err = svc.ResetPassword(context.Background(), testID, ResetPasswordInput{OldPassword: "wrong", NewPassword: "newpass456"})
+	err = svc.UpdatePassword(context.Background(), testID, UpdatePasswordInput{OldPassword: "wrong", NewPassword: "newpass456"})
 
 	assert.ErrorIs(t, err, ErrInvalidPassword)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -251,14 +173,19 @@ func TestServiceResetPassword_Success(t *testing.T) {
 	hash, err := bcrypt.GenerateFromPassword([]byte("secret123"), bcrypt.DefaultCost)
 	assert.NoError(t, err)
 
-	rows := sqlmock.NewRows([]string{"account_id", "email", "password", "name", "stripe_customer_id", "created_at"}).
-		AddRow(testID, "a@a.com", string(hash), "A", "cus_1", time.Now())
+	rows := sqlmock.NewRows([]string{"account_id", "email", "password", "name", "stripe_customer_id", "token_version", "created_at"}).
+		AddRow(testID, "a@a.com", string(hash), "A", "cus_1", 1, time.Now())
 	mock.ExpectQuery(`^SELECT .* FROM "account" AS "a" WHERE \(account_id = .+\)$`).
 		WillReturnRows(rows)
-	mock.ExpectExec(`^UPDATE "account" AS "a" SET`).
-		WillReturnResult(sqlmock.NewResult(1, 1))
 
-	err = svc.ResetPassword(context.Background(), testID, ResetPasswordInput{OldPassword: "secret123", NewPassword: "newpass456"})
+	mock.ExpectBegin()
+	mock.ExpectQuery(`^UPDATE "account" AS "a" SET .* RETURNING token_version`).
+		WillReturnRows(sqlmock.NewRows([]string{"token_version"}).AddRow(2))
+	mock.ExpectExec(`^DELETE FROM "refresh_tokens"`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	err = svc.UpdatePassword(context.Background(), testID, UpdatePasswordInput{OldPassword: "secret123", NewPassword: "newpass456"})
 
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())

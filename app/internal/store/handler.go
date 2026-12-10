@@ -15,16 +15,21 @@ import (
 type Handler struct {
 	service        *Service
 	profileService *profile.Service
+	tokenChecker   middleware.TokenVersionChecker
 }
 
-func NewHandler(service *Service, profileService *profile.Service) *Handler {
-	return &Handler{service: service, profileService: profileService}
+func NewHandler(service *Service, profileService *profile.Service, tokenChecker middleware.TokenVersionChecker) *Handler {
+	return &Handler{
+		service:        service,
+		profileService: profileService,
+		tokenChecker:   tokenChecker,
+	}
 }
 
 func (h *Handler) RegisterRoutes(router *gin.Engine) {
 	storeRoutes := router.Group("/store")
 	accountProtected := storeRoutes.Group("")
-	accountProtected.Use(middleware.AccountAuthMiddleware())
+	accountProtected.Use(middleware.AccountAuthMiddleware(h.tokenChecker))
 	{
 		accountProtected.POST("", h.CreateStore)        // POST /store
 		accountProtected.GET("/me", h.GetMyStores)      // GET /store/me

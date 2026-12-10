@@ -23,7 +23,7 @@ import (
 
 func authHeader(t *testing.T, accountID uuid.UUID) string {
 	t.Setenv("JWT_SECRET_KEY", "test_secret")
-	tok, err := token.CreateAccountToken(accountID, "Owner", "owner@test.local", "cus_1")
+	tok, err := token.CreateAccountToken(accountID, "Owner", "owner@test.local", "cus_1", 1)
 	assert.NoError(t, err)
 	return "Bearer " + tok
 }
@@ -31,7 +31,7 @@ func authHeader(t *testing.T, accountID uuid.UUID) string {
 func setupTestRouter(storeSvc *store.Service) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	handler := NewHandler(storeSvc)
+	handler := NewHandler(storeSvc, nil)
 	handler.RegisterRoutes(r)
 	return r
 }

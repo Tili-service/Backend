@@ -29,7 +29,7 @@ func setupStoreHandler(t *testing.T) *Handler {
 	profileRepo := profile.NewRepository(&db.Db{DB: bunDB})
 	profileSvc := profile.NewService(profileRepo)
 
-	return NewHandler(storeSvc, profileSvc)
+	return NewHandler(storeSvc, profileSvc, nil)
 }
 
 func withAccountContext() gin.HandlerFunc {

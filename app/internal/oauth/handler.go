@@ -20,9 +20,10 @@ var sumupOauthConfig *oauth2.Config
 
 type Handler struct {
 	storeService *store.Service
+	tokenChecker middleware.TokenVersionChecker
 }
 
-func NewHandler(storeService *store.Service) *Handler {
+func NewHandler(storeService *store.Service, tokenChecker middleware.TokenVersionChecker) *Handler {
 	sumupOauthConfig = &oauth2.Config{
 		ClientID:     os.Getenv("CLIENT_ID_SUMUP_OAUTH"),
 		ClientSecret: os.Getenv("CLIENT_SECRET_SUMUP_OAUTH"),
@@ -36,13 +37,16 @@ func NewHandler(storeService *store.Service) *Handler {
 		},
 	}
 
-	return &Handler{storeService: storeService}
+	return &Handler{
+		storeService: storeService,
+		tokenChecker: tokenChecker,
+	}
 }
 
 func (h *Handler) RegisterRoutes(router *gin.Engine) {
 	oauthRoutes := router.Group("/oauth")
 	accountRoutes := oauthRoutes.Group("")
-	accountRoutes.Use(middleware.AccountAuthMiddleware())
+	accountRoutes.Use(middleware.AccountAuthMiddleware(h.tokenChecker))
 	accountRoutes.GET("/login", h.login)           // GET /oauth/login
 	accountRoutes.POST("/refresh", h.RefreshToken) // POST /oauth/refresh
 	oauthRoutes.GET("/callback", h.OAuthCallback)  // GET /oauth/callback

@@ -42,4 +42,8 @@ func TestModelMatchesMigrationSchema(t *testing.T) {
 	sort.Strings(modelColumns)
 	assert.Equal(t, dbColumns, modelColumns)
 	assert.Equal(t, "payment_method_id", table.PKs[0].Name)
+
+	rename, err := os.ReadFile("../../database/migrations/000008_rename_paymentmethod_table.up.sql")
+	require.NoError(t, err)
+	assert.Contains(t, string(rename), "RENAME TO "+table.Name)
 }

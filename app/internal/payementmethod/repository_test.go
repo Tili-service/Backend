@@ -28,11 +28,11 @@ func TestRepository_Create(t *testing.T) {
 	repo := NewRepository(&db.Db{DB: bunDB})
 
 	// simulate existing check failing (not found)
-	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(name = .+\)$`).
+	mock.ExpectQuery(`^SELECT .* FROM "paymentmethod" AS "pm" WHERE \(name = .+\)$`).
 		WillReturnError(sql.ErrNoRows)
 
 	pmID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-	mock.ExpectQuery(`^INSERT INTO "payementmethod"`).
+	mock.ExpectQuery(`^INSERT INTO "paymentmethod"`).
 		WillReturnRows(sqlmock.NewRows([]string{"payment_method_id"}).AddRow(pmID))
 
 	pm := &PayementMethod{Name: "Card"}
@@ -51,7 +51,7 @@ func TestRepository_FindAll(t *testing.T) {
 	rows := sqlmock.NewRows([]string{"payment_method_id", "name", "is_active"}).
 		AddRow("00000000-0000-0000-0000-000000000001", "Card", true).
 		AddRow("00000000-0000-0000-0000-000000000002", "Cash", true)
-	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(is_active = .*\)$`).WillReturnRows(rows)
+	mock.ExpectQuery(`^SELECT .* FROM "paymentmethod" AS "pm" WHERE \(is_active = .*\)$`).WillReturnRows(rows)
 
 	ctx := context.Background()
 	pms, err := repo.FindAll(ctx)
@@ -67,7 +67,7 @@ func TestRepository_FindByName(t *testing.T) {
 	repo := NewRepository(&db.Db{DB: bunDB})
 
 	rows := sqlmock.NewRows([]string{"payment_method_id", "name"}).AddRow("00000000-0000-0000-0000-000000000001", "Card")
-	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(name = .+\)$`).WillReturnRows(rows)
+	mock.ExpectQuery(`^SELECT .* FROM "paymentmethod" AS "pm" WHERE \(name = .+\)$`).WillReturnRows(rows)
 
 	ctx := context.Background()
 	pm, err := repo.FindByName(ctx, "Card")
@@ -83,7 +83,7 @@ func TestRepository_DeactivateByName(t *testing.T) {
 	defer bunDB.Close()
 	repo := NewRepository(&db.Db{DB: bunDB})
 
-	mock.ExpectExec(`^UPDATE "payementmethod" AS "pm" SET .* WHERE \(name = .+\)$`).WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(`^UPDATE "paymentmethod" AS "pm" SET .* WHERE \(name = .+\)$`).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	ctx := context.Background()
 	err := repo.DeactivateByName(ctx, "Card")
@@ -98,7 +98,7 @@ func TestRepository_FindByID(t *testing.T) {
 	repo := NewRepository(&db.Db{DB: bunDB})
 
 	rows := sqlmock.NewRows([]string{"payment_method_id", "name"}).AddRow("00000000-0000-0000-0000-000000000001", "Card")
-	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(payment_method_id = .+\)$`).WillReturnRows(rows)
+	mock.ExpectQuery(`^SELECT .* FROM "paymentmethod" AS "pm" WHERE \(payment_method_id = .+\)$`).WillReturnRows(rows)
 
 	pmID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	ctx := context.Background()
@@ -115,7 +115,7 @@ func TestRepository_DeactivateByID(t *testing.T) {
 	defer bunDB.Close()
 	repo := NewRepository(&db.Db{DB: bunDB})
 
-	mock.ExpectExec(`^UPDATE "payementmethod" AS "pm" SET .* WHERE \(payment_method_id = .+\)$`).WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(`^UPDATE "paymentmethod" AS "pm" SET .* WHERE \(payment_method_id = .+\)$`).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	pmID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	ctx := context.Background()
@@ -130,7 +130,7 @@ func TestRepository_ReactivateByID(t *testing.T) {
 	defer bunDB.Close()
 	repo := NewRepository(&db.Db{DB: bunDB})
 
-	mock.ExpectExec(`^UPDATE "payementmethod" AS "pm" SET .* WHERE \(payment_method_id = .+\)$`).WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(`^UPDATE "paymentmethod" AS "pm" SET .* WHERE \(payment_method_id = .+\)$`).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	pmID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	ctx := context.Background()
@@ -146,7 +146,7 @@ func TestRepository_FindActiveByID_Found(t *testing.T) {
 	repo := NewRepository(&db.Db{DB: bunDB})
 
 	rows := sqlmock.NewRows([]string{"payment_method_id", "name", "is_active"}).AddRow("00000000-0000-0000-0000-000000000001", "Card", true)
-	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(payment_method_id = .* AND is_active = .*\)$`).WillReturnRows(rows)
+	mock.ExpectQuery(`^SELECT .* FROM "paymentmethod" AS "pm" WHERE \(payment_method_id = .* AND is_active = .*\)$`).WillReturnRows(rows)
 
 	pmID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	ctx := context.Background()
@@ -161,7 +161,7 @@ func TestRepository_FindActiveByID_NotFound(t *testing.T) {
 	defer bunDB.Close()
 	repo := NewRepository(&db.Db{DB: bunDB})
 
-	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(payment_method_id = .* AND is_active = .*\)$`).WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery(`^SELECT .* FROM "paymentmethod" AS "pm" WHERE \(payment_method_id = .* AND is_active = .*\)$`).WillReturnError(sql.ErrNoRows)
 
 	pmID := uuid.MustParse("00000000-0000-0000-0000-000000000099")
 	ctx := context.Background()
@@ -177,9 +177,9 @@ func TestRepository_Update(t *testing.T) {
 	repo := NewRepository(&db.Db{DB: bunDB})
 
 	// existing check
-	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(name = .+\)$`).WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery(`^SELECT .* FROM "paymentmethod" AS "pm" WHERE \(name = .+\)$`).WillReturnError(sql.ErrNoRows)
 
-	mock.ExpectExec(`^UPDATE "payementmethod" AS "pm" SET`).WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(`^UPDATE "paymentmethod" AS "pm" SET`).WillReturnResult(sqlmock.NewResult(1, 1))
 
 	pmID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	pm := &PayementMethod{PayementMethodID: pmID, Name: "Updated Card"}

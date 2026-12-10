@@ -131,6 +131,16 @@ func (h *Handler) Create(c *gin.Context) {
 	}
 	input.StoreID = storeID
 
+	actor, ok := actorFromContext(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid profile token"})
+		return
+	}
+	if err := h.service.AuthorizeCreate(actor, input.LevelAccess); err != nil {
+		writeAuthError(c, err)
+		return
+	}
+
 	p, err := h.service.Create(c.Request.Context(), input)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -155,6 +165,9 @@ func (h *Handler) Delete(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+		return
+	}
+	if !h.authorize(c, id, nil) {
 		return
 	}
 	if err := h.service.Delete(c.Request.Context(), id); err != nil {
@@ -191,6 +204,9 @@ func (h *Handler) Update(c *gin.Context) {
 	var input updateProfileInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if !h.authorize(c, id, input.LevelAccess) {
 		return
 	}
 
@@ -271,6 +287,9 @@ func (h *Handler) UpdateProfileByIdAndStoreId(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	if !h.authorize(c, idProfile, input.LevelAccess) {
+		return
+	}
 	profile, err := h.service.UpdateProfileByIdAndStoreId(c.Request.Context(), idProfile, storeId, input)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -308,6 +327,10 @@ func (h *Handler) ResetPin(c *gin.Context) {
 	authStoreId, err := uuid.Parse(c.GetString("storeID"))
 	if err != nil || authStoreId != storeId {
 		c.JSON(http.StatusForbidden, gin.H{"error": "store mismatch"})
+		return
+	}
+
+	if !h.authorize(c, idProfile, nil) {
 		return
 	}
 
@@ -354,6 +377,10 @@ func (h *Handler) DeactivateProfile(c *gin.Context) {
 		return
 	}
 
+	if !h.authorize(c, idProfile, nil) {
+		return
+	}
+
 	input := updateProfileInput{
 		IsActive: func(b bool) *bool { return &b }(false),
 	}
@@ -365,4 +392,17 @@ func (h *Handler) DeactivateProfile(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, profile)
+}
+
+func (h *Handler) authorize(c *gin.Context, targetID uuid.UUID, newLevel *int) bool {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid profile token"})
+		return false
+	}
+	if err := h.service.AuthorizeChange(c.Request.Context(), actor, targetID, newLevel); err != nil {
+		writeAuthError(c, err)
+		return false
+	}
+	return true
 }

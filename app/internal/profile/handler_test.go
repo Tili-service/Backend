@@ -28,8 +28,14 @@ func withProfileContext() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Set("profileID", "00000000-0000-0000-0000-000000000001")
 		c.Set("storeID", "00000000-0000-0000-0000-000000000010")
+		c.Set("accessLevel", 2)
 		c.Next()
 	}
+}
+
+func expectAuthTarget(mock sqlmock.Sqlmock, profID, storeID uuid.UUID, level int) {
+	rows := sqlmock.NewRows([]string{"profile_id", "store_id", "name", "pin", "level_access", "is_active"}).AddRow(profID, storeID, "A", "111111", level, true)
+	mock.ExpectQuery(`^SELECT .* FROM "profile" AS "p" WHERE \(p\.profile_id = .+\)$`).WillReturnRows(rows)
 }
 
 func TestProfileHandler_RegisterRoutes(t *testing.T) {
@@ -240,6 +246,7 @@ func TestProfileHandler_Delete_NotFound(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	h, mock := setupProfileHandler(t)
+	r.Use(withProfileContext())
 	r.DELETE("/profile/:id", h.Delete)
 
 	mock.ExpectQuery(`^SELECT .* FROM "profile" AS "p" WHERE \(p\.profile_id = .+\)$`).WillReturnError(sql.ErrNoRows)
@@ -332,6 +339,7 @@ func TestProfileHandler_DeactivateProfile_Success(t *testing.T) {
 	profID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	storeID := uuid.MustParse("00000000-0000-0000-0000-000000000010")
 
+	expectAuthTarget(mock, profID, storeID, 4)
 	rows := sqlmock.NewRows([]string{"profile_id", "store_id", "name", "pin", "level_access", "is_active"}).AddRow(profID, storeID, "A", "111111", 4, true)
 	mock.ExpectQuery(`^SELECT .* FROM "profile" AS "p" WHERE \(p\.profile_id = .+\)$`).WillReturnRows(rows)
 	mock.ExpectExec(`^UPDATE "profile" AS "p" SET`).WillReturnResult(sqlmock.NewResult(1, 1))
@@ -348,11 +356,13 @@ func TestProfileHandler_Delete_Success(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	h, mock := setupProfileHandler(t)
+	r.Use(withProfileContext())
 	r.DELETE("/profile/:id", h.Delete)
 
 	profID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	storeID := uuid.MustParse("00000000-0000-0000-0000-000000000010")
 
+	expectAuthTarget(mock, profID, storeID, 4)
 	rows := sqlmock.NewRows([]string{"profile_id", "store_id", "name", "pin", "level_access", "is_active"}).AddRow(profID, storeID, "A", "111111", 4, true)
 	mock.ExpectQuery(`^SELECT .* FROM "profile" AS "p" WHERE \(p\.profile_id = .+\)$`).WillReturnRows(rows)
 	mock.ExpectExec(`^DELETE FROM "profile" AS "p" WHERE \(profile_id = .+\)$`).WillReturnResult(sqlmock.NewResult(1, 1))
@@ -369,11 +379,13 @@ func TestProfileHandler_Update_Success(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	h, mock := setupProfileHandler(t)
+	r.Use(withProfileContext())
 	r.PUT("/profile/:id", h.Update)
 
 	profID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	storeID := uuid.MustParse("00000000-0000-0000-0000-000000000010")
 
+	expectAuthTarget(mock, profID, storeID, 4)
 	rows := sqlmock.NewRows([]string{"profile_id", "store_id", "name", "pin", "level_access", "is_active"}).AddRow(profID, storeID, "A", "111111", 4, true)
 	mock.ExpectQuery(`^SELECT .* FROM "profile" AS "p" WHERE \(p\.profile_id = .+\)$`).WillReturnRows(rows)
 	mock.ExpectExec(`^UPDATE "profile" AS "p" SET`).WillReturnResult(sqlmock.NewResult(1, 1))
@@ -397,6 +409,7 @@ func TestProfileHandler_UpdateProfileByIdAndStoreId_Success(t *testing.T) {
 	profID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	storeID := uuid.MustParse("00000000-0000-0000-0000-000000000010")
 
+	expectAuthTarget(mock, profID, storeID, 4)
 	rows := sqlmock.NewRows([]string{"profile_id", "store_id", "name", "pin", "level_access", "is_active"}).AddRow(profID, storeID, "A", "111111", 4, true)
 	mock.ExpectQuery(`^SELECT .* FROM "profile" AS "p" WHERE \(p\.profile_id = .+\)$`).WillReturnRows(rows)
 	mock.ExpectExec(`^UPDATE "profile" AS "p" SET`).WillReturnResult(sqlmock.NewResult(1, 1))
@@ -511,6 +524,7 @@ func TestProfileHandler_ResetPin_Success(t *testing.T) {
 	profID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	storeID := uuid.MustParse("00000000-0000-0000-0000-000000000010")
 
+	expectAuthTarget(mock, profID, storeID, 4)
 	rows := sqlmock.NewRows([]string{"profile_id", "store_id", "name", "pin", "level_access", "is_active"}).AddRow(profID, storeID, "A", "111111", 4, true)
 	mock.ExpectQuery(`^SELECT .* FROM "profile" AS "p" WHERE \(p\.profile_id = .+\)$`).WillReturnRows(rows)
 	mock.ExpectQuery(`^SELECT EXISTS \(SELECT .* FROM "profile" AS "p" WHERE \(store_id = .+\) AND \(pin = .+\)\)$`).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))

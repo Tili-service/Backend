@@ -51,23 +51,23 @@ func (r *Repository) DeactivateByName(ctx context.Context, name string) error {
 
 func (r *Repository) FindByID(ctx context.Context, id uuid.UUID) (*PayementMethod, error) {
 	pm := new(PayementMethod)
-	err := r.db.NewSelect().Model(pm).Where("payement_method_id = ?", id).Scan(ctx)
+	err := r.db.NewSelect().Model(pm).Where("payment_method_id = ?", id).Scan(ctx)
 	return pm, err
 }
 
 func (r *Repository) DeactivateByID(ctx context.Context, id uuid.UUID) error {
-	_, err := r.db.NewUpdate().Model((*PayementMethod)(nil)).Set("is_active = ?", false).Where("payement_method_id = ?", id).Exec(ctx)
+	_, err := r.db.NewUpdate().Model((*PayementMethod)(nil)).Set("is_active = ?", false).Where("payment_method_id = ?", id).Exec(ctx)
 	return err
 }
 
 func (r *Repository) ReactivateByID(ctx context.Context, id uuid.UUID) error {
-	_, err := r.db.NewUpdate().Model((*PayementMethod)(nil)).Set("is_active = ?", true).Where("payement_method_id = ?", id).Exec(ctx)
+	_, err := r.db.NewUpdate().Model((*PayementMethod)(nil)).Set("is_active = ?", true).Where("payment_method_id = ?", id).Exec(ctx)
 	return err
 }
 
 func (r *Repository) FindActiveByID(ctx context.Context, id uuid.UUID) error {
 	pm := new(PayementMethod)
-	return r.db.NewSelect().Model(pm).Where("payement_method_id = ? AND is_active = ?", id, true).Scan(ctx)
+	return r.db.NewSelect().Model(pm).Where("payment_method_id = ? AND is_active = ?", id, true).Scan(ctx)
 }
 
 func (r *Repository) Update(ctx context.Context, pm *PayementMethod) error {
@@ -79,7 +79,7 @@ func (r *Repository) Update(ctx context.Context, pm *PayementMethod) error {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	res, err := r.db.NewUpdate().Model(pm).Where("payement_method_id = ?", pm.PayementMethodID).Exec(ctx)
+	res, err := r.db.NewUpdate().Model(pm).Where("payment_method_id = ?", pm.PayementMethodID).Exec(ctx)
 	if err != nil {
 		return err
 	}

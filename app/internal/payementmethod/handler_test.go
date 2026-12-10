@@ -84,7 +84,7 @@ func TestPayementMethodHandler_GetByName_NotFound(t *testing.T) {
 	h, mock := setupPayementMethodHandler(t)
 	r.GET("/payementmethod/name/:name", h.GetByName)
 
-	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(name = .+\)$`).WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery(`^SELECT .* FROM "paymentmethod" AS "pm" WHERE \(name = .+\)$`).WillReturnError(sql.ErrNoRows)
 
 	req := httptest.NewRequest(http.MethodGet, "/payementmethod/name/missing", nil)
 	w := httptest.NewRecorder()
@@ -115,7 +115,7 @@ func TestPayementMethodHandler_Reactivate_NotFound(t *testing.T) {
 	h, mock := setupPayementMethodHandler(t)
 	r.PATCH("/payementmethod/:id/reactivate", h.Reactivate)
 
-	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(payement_method_id = .+\)$`).WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery(`^SELECT .* FROM "paymentmethod" AS "pm" WHERE \(payment_method_id = .+\)$`).WillReturnError(sql.ErrNoRows)
 
 	pmID := uuid.New().String()
 	req := httptest.NewRequest(http.MethodPatch, "/payementmethod/"+pmID+"/reactivate", nil)
@@ -134,8 +134,8 @@ func TestPayementMethodHandler_GetAll_Success(t *testing.T) {
 	r.GET("/payementmethod", h.GetAll)
 
 	pmID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-	rows := sqlmock.NewRows([]string{"payement_method_id", "name", "is_active"}).AddRow(pmID, "Card", true)
-	mock.ExpectQuery(`^SELECT .* FROM "payementmethod" AS "pm" WHERE \(is_active = .*\)$`).WillReturnRows(rows)
+	rows := sqlmock.NewRows([]string{"payment_method_id", "name", "is_active"}).AddRow(pmID, "Card", true)
+	mock.ExpectQuery(`^SELECT .* FROM "paymentmethod" AS "pm" WHERE \(is_active = .*\)$`).WillReturnRows(rows)
 
 	req := httptest.NewRequest(http.MethodGet, "/payementmethod", nil)
 	w := httptest.NewRecorder()

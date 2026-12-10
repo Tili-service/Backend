@@ -66,22 +66,6 @@ func TestRepository_Create(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestRepository_FindAll(t *testing.T) {
-	bunDB, mock := setupMockDB(t)
-	defer bunDB.Close()
-	repo := NewRepository(&db.Db{DB: bunDB})
-
-	rows := sqlmock.NewRows([]string{"store_id", "name"}).AddRow(uuid.New(), "Store 1").AddRow(uuid.New(), "Store 2")
-	mock.ExpectQuery(`^SELECT "s"\."store_id", "s"\."name", "s"\."buyer_id", "s"\."licence_id", "s"\."date_creation", "s"\."numero_tva", "s"\."sumup_merchant_code", "s"\."sumup_access_token", "s"\."sumup_refresh_token", "s"\."siret" FROM "store" AS "s"$`).WillReturnRows(rows)
-
-	ctx := context.Background()
-	stores, err := repo.FindAll(ctx)
-
-	assert.NoError(t, err)
-	assert.Len(t, stores, 2)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
 func TestRepository_FindByBuyerID(t *testing.T) {
 	bunDB, mock := setupMockDB(t)
 	defer bunDB.Close()

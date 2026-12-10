@@ -17,8 +17,16 @@ import (
 	"golang.org/x/oauth2"
 
 	"tili/app/internal/store"
+	"tili/app/internal/token"
 	"tili/app/pkg/db"
 )
+
+func authHeader(t *testing.T, accountID uuid.UUID) string {
+	t.Setenv("JWT_SECRET_KEY", "test_secret")
+	tok, err := token.CreateAccountToken(accountID, "Owner", "owner@test.local", "cus_1")
+	assert.NoError(t, err)
+	return "Bearer " + tok
+}
 
 func setupTestRouter(storeSvc *store.Service) *gin.Engine {
 	gin.SetMode(gin.TestMode)
@@ -45,6 +53,7 @@ func TestRefreshToken_MissingStoreID(t *testing.T) {
 	router := setupTestRouter(storeSvc)
 
 	req, _ := http.NewRequest(http.MethodPost, "/oauth/refresh", nil)
+	req.Header.Set("Authorization", authHeader(t, uuid.New()))
 	resp := httptest.NewRecorder()
 	router.ServeHTTP(resp, req)
 
@@ -64,6 +73,7 @@ func TestRefreshToken_StoreNotFound(t *testing.T) {
 	router := setupTestRouter(storeSvc)
 
 	req, _ := http.NewRequest(http.MethodPost, "/oauth/refresh?store_id="+storeID.String(), nil)
+	req.Header.Set("Authorization", authHeader(t, uuid.New()))
 	resp := httptest.NewRecorder()
 	router.ServeHTTP(resp, req)
 
@@ -88,6 +98,7 @@ func TestRefreshToken_NoRefreshToken(t *testing.T) {
 	router := setupTestRouter(storeSvc)
 
 	req, _ := http.NewRequest(http.MethodPost, "/oauth/refresh?store_id="+storeID.String(), nil)
+	req.Header.Set("Authorization", authHeader(t, buyerID))
 	resp := httptest.NewRecorder()
 	router.ServeHTTP(resp, req)
 
@@ -148,6 +159,7 @@ func TestRefreshToken_Success(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"store_id": storeID.String()})
 	req, _ := http.NewRequest(http.MethodPost, "/oauth/refresh", bytes.NewBuffer(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", authHeader(t, buyerID))
 
 	resp := httptest.NewRecorder()
 	router.ServeHTTP(resp, req)
@@ -159,6 +171,51 @@ func TestRefreshToken_Success(t *testing.T) {
 	var res map[string]interface{}
 	_ = json.Unmarshal(resp.Body.Bytes(), &res)
 	assert.Equal(t, "Token refreshed successfully", res["message"])
-	assert.Equal(t, "new_access_token_123", res["access_token"])
+	assert.NotContains(t, resp.Body.String(), "new_access_token_123")
+	assert.NotContains(t, resp.Body.String(), "new_refresh_token_456")
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRefreshToken_Unauthenticated(t *testing.T) {
+	bunDB, _ := setupMockDB(t)
+	defer bunDB.Close()
+	router := setupTestRouter(store.NewService(store.NewRepository(&db.Db{DB: bunDB})))
+
+	req, _ := http.NewRequest(http.MethodPost, "/oauth/refresh?store_id="+uuid.New().String(), nil)
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusUnauthorized, resp.Code)
+}
+
+func TestRefreshToken_NotOwner(t *testing.T) {
+	bunDB, mock := setupMockDB(t)
+	defer bunDB.Close()
+
+	storeID := uuid.New()
+	rows := sqlmock.NewRows([]string{"store_id", "name", "buyer_id", "licence_id", "date_creation", "numero_tva", "sumup_merchant_code", "sumup_access_token", "sumup_refresh_token", "siret"}).
+		AddRow(storeID, "Someone Else's Store", uuid.New(), uuid.New(), time.Now(), "", "M123", "acc", "ref", "")
+	mock.ExpectQuery(`^SELECT .* FROM "store" AS "s" WHERE \(store_id = .+\)$`).WillReturnRows(rows)
+
+	router := setupTestRouter(store.NewService(store.NewRepository(&db.Db{DB: bunDB})))
+
+	req, _ := http.NewRequest(http.MethodPost, "/oauth/refresh?store_id="+storeID.String(), nil)
+	req.Header.Set("Authorization", authHeader(t, uuid.New()))
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusForbidden, resp.Code)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRefreshToken_GetMethodRemoved(t *testing.T) {
+	bunDB, _ := setupMockDB(t)
+	defer bunDB.Close()
+	router := setupTestRouter(store.NewService(store.NewRepository(&db.Db{DB: bunDB})))
+
+	req, _ := http.NewRequest(http.MethodGet, "/oauth/refresh?store_id="+uuid.New().String(), nil)
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, req)
+
+	assert.Equal(t, http.StatusNotFound, resp.Code)
 }

@@ -217,41 +217,6 @@ func TestService_DeleteByID_Success(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestService_FindAll_Success(t *testing.T) {
-	bunDB, mock := setupMockDB(t)
-	defer bunDB.Close()
-
-	repo := NewRepository(&db.Db{DB: bunDB})
-	svc := NewService(repo)
-
-	uuid1 := uuid.New()
-	rows := sqlmock.NewRows([]string{"store_id", "name"}).AddRow(uuid1, "Store A")
-	mock.ExpectQuery(`^SELECT .* FROM "store" AS "s"$`).WillReturnRows(rows)
-
-	stores, err := svc.FindAll(context.Background())
-
-	assert.NoError(t, err)
-	assert.Len(t, stores, 1)
-	assert.Equal(t, "Store A", stores[0].Name)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestService_FindAll_Error(t *testing.T) {
-	bunDB, mock := setupMockDB(t)
-	defer bunDB.Close()
-
-	repo := NewRepository(&db.Db{DB: bunDB})
-	svc := NewService(repo)
-
-	mock.ExpectQuery(`^SELECT .* FROM "store" AS "s"$`).WillReturnError(errors.New("query fail"))
-
-	stores, err := svc.FindAll(context.Background())
-
-	assert.Nil(t, stores)
-	assert.EqualError(t, err, "query fail")
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
 func TestService_Update_NotFound(t *testing.T) {
 	bunDB, mock := setupMockDB(t)
 	defer bunDB.Close()

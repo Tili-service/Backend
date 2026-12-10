@@ -65,13 +65,6 @@ func decorateSumupStatusList(stores []Store) []Store {
 	return stores
 }
 
-func decorateSumupStatusPointers(stores []*Store) []*Store {
-	for _, store := range stores {
-		decorateSumupStatus(store)
-	}
-	return stores
-}
-
 func (s *Service) Create(ctx context.Context, input CreateStoreInput, accountID uuid.UUID) (*Store, error) {
 	store := &Store{
 		Name:      input.Name,
@@ -177,14 +170,6 @@ func (s *Service) FindByLicenceID(ctx context.Context, licenceID uuid.UUID) (*St
 		return nil, err
 	}
 	return decorateSumupStatus(st), nil
-}
-
-func (s *Service) FindAll(ctx context.Context) ([]*Store, error) {
-	stores, err := s.repo.FindAll(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return decorateSumupStatusPointers(stores), nil
 }
 
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {

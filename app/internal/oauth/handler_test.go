@@ -23,7 +23,7 @@ import (
 
 func authHeader(t *testing.T, accountID uuid.UUID) string {
 	t.Setenv("JWT_SECRET_KEY", "test_secret")
-	tok, err := token.CreateAccountToken(accountID, "Owner", "owner@test.local", "cus_1")
+	tok, err := token.CreateAccountToken(accountID, "Owner", "owner@test.local", "cus_1", 1)
 	assert.NoError(t, err)
 	return "Bearer " + tok
 }

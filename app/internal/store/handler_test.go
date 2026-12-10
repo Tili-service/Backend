@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -109,50 +110,6 @@ func TestStoreHandler_Update_InvalidID(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
-}
-
-func TestStoreHandler_GetAll_Success(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	r := gin.New()
-	h := setupStoreHandler(t)
-	r.GET("/store", h.GetAll)
-
-	bunDB, mock := setupMockDB(t)
-	t.Cleanup(func() { _ = bunDB.Close() })
-	h.service = NewService(NewRepository(&db.Db{DB: bunDB}))
-
-	storeID := uuid.New()
-	rows := sqlmock.NewRows([]string{"store_id", "name"}).AddRow(storeID, "S1")
-	mock.ExpectQuery(`^SELECT .* FROM "store" AS "s"$`).WillReturnRows(rows)
-
-	req := httptest.NewRequest(http.MethodGet, "/store", nil)
-	w := httptest.NewRecorder()
-
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestStoreHandler_GetAll_InternalError(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	r := gin.New()
-	h := setupStoreHandler(t)
-	r.GET("/store", h.GetAll)
-
-	bunDB, mock := setupMockDB(t)
-	t.Cleanup(func() { _ = bunDB.Close() })
-	h.service = NewService(NewRepository(&db.Db{DB: bunDB}))
-
-	mock.ExpectQuery(`^SELECT .* FROM "store" AS "s"$`).WillReturnError(errors.New("db down"))
-
-	req := httptest.NewRequest(http.MethodGet, "/store", nil)
-	w := httptest.NewRecorder()
-
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusInternalServerError, w.Code)
-	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestStoreHandler_GetMyStores_Success(t *testing.T) {
@@ -584,4 +541,29 @@ func TestStoreHandler_CreateStore_Success(t *testing.T) {
 
 	assert.Equal(t, http.StatusCreated, w.Code)
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestStore_JSONHidesSumupTokens(t *testing.T) {
+	st := Store{Name: "S", SumupMerchantCode: "M1", SumupAccessToken: "secret_access", SumupRefreshToken: "secret_refresh"}
+
+	body, err := json.Marshal(st)
+
+	assert.NoError(t, err)
+	assert.NotContains(t, string(body), "secret_access")
+	assert.NotContains(t, string(body), "secret_refresh")
+	assert.Contains(t, string(body), `"sumup_merchant_code":"M1"`)
+}
+
+func TestStoreHandler_PublicStoreListingRemoved(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	h := setupStoreHandler(t)
+	h.RegisterRoutes(r)
+
+	for _, path := range []string{"/store", "/store/"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		assert.NotEqual(t, http.StatusOK, w.Code, path)
+	}
 }

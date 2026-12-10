@@ -52,20 +52,6 @@ func (r *Repository) FindByID(ctx context.Context, id uuid.UUID) (*Store, error)
 	return store, nil
 }
 
-func (r *Repository) FindAll(ctx context.Context) ([]*Store, error) {
-	const key = "store:all"
-	var stores []*Store
-	if hit, err := cache.Get(ctx, r.cache, key, &stores); err == nil && hit {
-		return stores, nil
-	}
-	err := r.db.NewSelect().Model(&stores).Scan(ctx)
-	if err != nil {
-		return nil, err
-	}
-	_ = cache.Set(ctx, r.cache, key, &stores, time.Duration(20*time.Second))
-	return stores, nil
-}
-
 func (r *Repository) FindByBuyerID(ctx context.Context, buyerID uuid.UUID) ([]Store, error) {
 	key := fmt.Sprintf("store:buyer:%s", buyerID)
 	var stores []Store

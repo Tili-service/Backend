@@ -147,8 +147,7 @@ func (h *Handler) DeleteStore(c *gin.Context) {
 		return
 	}
 
-	profileStoreID, _ := uuid.NewUUID()
-	if err := h.profileService.DeleteByStoreID(c.Request.Context(), profileStoreID); err != nil {
+	if err := h.profileService.DeleteByStoreID(c.Request.Context(), id); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}

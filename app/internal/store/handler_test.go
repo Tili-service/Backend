@@ -302,7 +302,7 @@ func TestStoreHandler_DeleteStore_Success(t *testing.T) {
 	rows2 := sqlmock.NewRows([]string{"store_id", "name", "buyer_id", "licence_id", "date_creation", "numero_tva", "siret"}).
 		AddRow(storeID, "S1", buyerID, uuid.New(), time.Now(), "", "")
 	mock.ExpectQuery(`^SELECT .* FROM "store" AS "s" WHERE \(store_id = .+\)$`).WillReturnRows(rows1)
-	mock.ExpectExec(`^DELETE FROM "profile" AS "p" WHERE \(store_id = .+\)$`).WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(`^DELETE FROM "profile" AS "p" WHERE \(store_id = '` + storeID.String() + `'\)$`).WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectQuery(`^SELECT .* FROM "store" AS "s" WHERE \(store_id = .+\)$`).WillReturnRows(rows2)
 	mock.ExpectExec(`^DELETE FROM "store" AS "s" WHERE \(store_id = .+\)$`).WillReturnResult(sqlmock.NewResult(1, 1))
 

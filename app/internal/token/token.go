@@ -4,9 +4,11 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"tili/app/internal/utils"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -24,13 +26,6 @@ const (
 	UserLevel  AccessLevel = 4
 )
 
-type AccountClaims struct {
-	AccountID  uuid.UUID
-	Name       string
-	Email      string
-	CustomerID string
-}
-
 type ProfileClaims struct {
 	ProfileID   uuid.UUID
 	Name        string
@@ -38,15 +33,17 @@ type ProfileClaims struct {
 	StoreID     uuid.UUID
 }
 
-func CreateAccountToken(accountID uuid.UUID, name, email string, customerID string) (string, error) {
+func CreateAccountToken(accountID uuid.UUID, name, email string, customerID string, tokenVersion int) (string, error) {
 	t := jwt.NewWithClaims(jwt.SigningMethodHS256,
 		jwt.MapClaims{
-			"accountID":  accountID.String(),
-			"name":       name,
-			"email":      email,
-			"customerID": customerID,
-			"type":       "account",
-			"exp":        time.Now().Add(time.Hour * 24).Unix(),
+			"accountID":    accountID.String(),
+			"name":         name,
+			"email":        email,
+			"customerID":   customerID,
+			"tokenVersion": tokenVersion,
+			"type":         "account",
+			"iat":          time.Now().Unix(),
+			"exp":          time.Now().Add(utils.EnvDuration("TTL_ACCESS_TOKEN", time.Minute, 5)).Unix(),
 		})
 
 	tokenString, err := t.SignedString(secretKey)
@@ -56,7 +53,7 @@ func CreateAccountToken(accountID uuid.UUID, name, email string, customerID stri
 	return tokenString, nil
 }
 
-func GenerateResetToken() (string, error) {
+func GenerateRandomToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", fmt.Errorf("failed to generate random bytes: %w", err)
@@ -69,50 +66,30 @@ func HashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func ValidateAccountToken(tokenString string) (AccountClaims, error) {
-	tokenString = strings.TrimPrefix(tokenString, "Bearer ")
+func ValidateAccountToken(tokenString string) (JWTAccountClaims, error) {
+	tokenString = strings.TrimSpace(strings.TrimPrefix(tokenString, "Bearer "))
 
-	t, err := jwt.ParseWithClaims(tokenString, &jwt.MapClaims{}, func(t *jwt.Token) (interface{}, error) {
+	var claims JWTAccountClaims
+	t, err := jwt.ParseWithClaims(tokenString, &claims, func(t *jwt.Token) (interface{}, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
+		}
 		return secretKey, nil
 	})
 	if err != nil {
-		return AccountClaims{}, fmt.Errorf("invalid token: %w", err)
+		if errors.Is(err, jwt.ErrTokenExpired) {
+			return JWTAccountClaims{}, fmt.Errorf("token has expired: %w", err)
+		}
+		return JWTAccountClaims{}, fmt.Errorf("invalid token: %w", err)
 	}
 	if !t.Valid {
-		return AccountClaims{}, fmt.Errorf("token is not valid")
+		return JWTAccountClaims{}, fmt.Errorf("token is not valid")
+	}
+	if claims.AccountID == uuid.Nil {
+		return JWTAccountClaims{}, fmt.Errorf("missing accountID in token")
 	}
 
-	claims, ok := t.Claims.(*jwt.MapClaims)
-	if !ok {
-		return AccountClaims{}, fmt.Errorf("invalid claims")
-	}
-
-	accountID, ok := (*claims)["accountID"].(string)
-	if !ok {
-		return AccountClaims{}, fmt.Errorf("accountID not found in token")
-	}
-
-	name, ok := (*claims)["name"].(string)
-	if !ok {
-		return AccountClaims{}, fmt.Errorf("name not found or invalid in token")
-	}
-	email, ok := (*claims)["email"].(string)
-	if !ok {
-		return AccountClaims{}, fmt.Errorf("email not found or invalid in token")
-	}
-	customerID := ""
-	if rawCustomerID, exists := (*claims)["customerID"]; exists {
-		if cid, ok := rawCustomerID.(string); ok {
-			customerID = cid
-		}
-	}
-
-	return AccountClaims{
-		AccountID:  uuid.MustParse(accountID),
-		Name:       name,
-		Email:      email,
-		CustomerID: customerID,
-	}, nil
+	return claims, nil
 }
 
 func CreateProfileToken(profileID uuid.UUID, name string, levelAccess int, storeID uuid.UUID) (string, error) {

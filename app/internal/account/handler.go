@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 
 	"tili/app/internal/middleware"
-	"tili/app/internal/token"
 
 	"github.com/gin-gonic/gin"
 )
@@ -28,9 +27,6 @@ func NewHandler(service *Service, forgotPasswordMiddlewares ...gin.HandlerFunc) 
 func (h *Handler) RegisterRoutes(router *gin.Engine) {
 	accountRoutes := router.Group("/account")
 	{
-		accountRoutes.POST("", h.Create)      // POST /account
-		accountRoutes.POST("/login", h.Login) // POST /account/login
-
 		forgotPasswordHandlers := append([]gin.HandlerFunc{}, h.forgotPasswordMiddlewares...)
 		forgotPasswordHandlers = append(forgotPasswordHandlers, h.ForgotPassword)
 		accountRoutes.POST("/forgot-password", forgotPasswordHandlers...) // POST /account/forgot-password
@@ -39,83 +35,14 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 		accountRoutes.POST("/reset-forgot-password", h.ResetPasswordWithToken) // POST /account/reset-forgot-password
 
 		protected := accountRoutes.Group("")
-		protected.Use(middleware.AccountAuthMiddleware())
+		protected.Use(middleware.AccountAuthMiddleware(h.service))
 		{
-			protected.GET("", h.GetAccount)                    // GET /account
-			protected.DELETE("", h.Delete)                     // DELETE /account
-			protected.PUT("", h.Update)                        // PUT /account
-			protected.POST("/reset-password", h.ResetPassword) // POST /account/reset-password
+			protected.GET("", h.GetAccount)                      // GET /account
+			protected.DELETE("", h.Delete)                       // DELETE /account
+			protected.PUT("", h.Update)                          // PUT /account
+			protected.POST("/update-password", h.UpdatePassword) // POST /account/update-password
 		}
 	}
-}
-
-// Create registers a new account
-// @Summary      Register a new account
-// @Description  Creates a new account. Returns the created account.
-// @Tags         account
-// @Accept       json
-// @Produce      json
-// @Param        body body      RegistrationInput true "Account registration payload"
-// @Success      201  {object}  Account
-// @Failure      400  {object}  map[string]interface{}
-// @Failure      409  {object}  map[string]interface{}
-// @Failure      500  {object}  map[string]interface{}
-// @Router       /account [post]
-func (h *Handler) Create(c *gin.Context) {
-	var input RegistrationInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	acc, err := h.service.Create(c.Request.Context(), input)
-	if err != nil {
-		if errors.Is(err, ErrEmailExists) {
-			c.JSON(http.StatusConflict, gin.H{"error": ErrEmailExists.Error()})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusCreated, acc)
-}
-
-// Login authenticates an account and returns a token with store list
-// @Summary      Account login
-// @Description  Authenticates with email/password and returns an account JWT token along with the list of owned stores.
-// @Tags         account
-// @Accept       json
-// @Produce      json
-// @Param        body body      LoginInput true "Login payload"
-// @Success      200  {object}  map[string]interface{}
-// @Failure      400  {object}  map[string]interface{}
-// @Failure      401  {object}  map[string]interface{}
-// @Router       /account/login [post]
-func (h *Handler) Login(c *gin.Context) {
-	var input LoginInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	acc, stores, err := h.service.Login(c.Request.Context(), input)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
-		return
-	}
-
-	accountToken, err := token.CreateAccountToken(acc.AccountID, acc.Name, acc.Email, acc.StripeCustomerID)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create token"})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"token":   accountToken,
-		"account": acc,
-		"stores":  stores,
-	})
 }
 
 // ForgotPassword permit to reset the password of an account by sending an email with a reset link
@@ -325,43 +252,57 @@ func (h *Handler) Update(c *gin.Context) {
 	c.JSON(http.StatusOK, acc)
 }
 
-// ResetPassword changes the password of the currently authenticated account
+// TODO(NOA): Pensez à modifier l'appel API coté frontend
+
+// Update Password changes the password of the currently authenticated account
 // @Summary      Change account password
 // @Description  Changes the password of the currently authenticated account. Requires the current password.
 // @Tags         account
 // @Accept       json
 // @Produce      json
 // @Security     AccountToken
-// @Param        body body      ResetPasswordInput true "Password change payload"
-// @Success      200  {object}  map[string]interface{}
-// @Failure      400  {object}  map[string]interface{}
-// @Failure      401  {object}  map[string]interface{}
-// @Failure      404  {object}  map[string]interface{}
-// @Failure      500  {object}  map[string]interface{}
-// @Router       /account/reset-password [post]
-func (h *Handler) ResetPassword(c *gin.Context) {
+// @Param        body body      UpdatePasswordInput true "Password change payload"
+// @Success      200  {object}  UpdatePasswordResponse
+// @Failure      400  {object}  ErrorResponse
+// @Failure      401  {object}  ErrorResponse
+// @Failure      404  {object}  ErrorResponse
+// @Failure      500  {object}  ErrorResponse
+// @Router       /account/update-password [post]
+func (h *Handler) UpdatePassword(c *gin.Context) {
 	accountID, err := uuid.Parse(c.GetString("accountID"))
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid account ID"})
 		return
 	}
-	var input ResetPasswordInput
+	var input UpdatePasswordInput
 	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "invalid input"})
 		return
 	}
-	err = h.service.ResetPassword(c.Request.Context(), accountID, input)
+	err = h.service.UpdatePassword(c.Request.Context(), accountID, input)
 	if err != nil {
 		if errors.Is(err, ErrAccountNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			c.JSON(http.StatusNotFound, ErrorResponse{Error: ErrAccountNotFound.Error()})
 			return
 		}
 		if errors.Is(err, ErrInvalidPassword) {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid password"})
+			c.JSON(http.StatusForbidden, ErrorResponse{Error: ErrInvalidPassword.Error()})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		log.Printf("Internal error while updating password: %s", err.Error())
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "internal server error"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "password updated successfully"})
+
+	tokens, err := h.service.GenerateTokens(c.Request.Context(), accountID)
+	if err != nil {
+		log.Printf("Internal error while generating tokens: %s", err.Error())
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "internal server error"})
+		return
+	}
+
+	c.JSON(http.StatusOK, UpdatePasswordResponse{
+		Message:        "password updated successfully",
+		TokensResponse: tokens,
+	})
 }

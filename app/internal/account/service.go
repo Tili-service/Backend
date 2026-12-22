@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 	"time"
@@ -13,12 +12,11 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/redis/go-redis/v9"
-	"github.com/stripe/stripe-go/v84"
-	"github.com/stripe/stripe-go/v84/customer"
 
 	"tili/app/internal/profile"
 	"tili/app/internal/store"
 	"tili/app/internal/token"
+	"tili/app/internal/utils"
 	"tili/app/pkg/email"
 
 	"github.com/google/uuid"
@@ -29,7 +27,7 @@ var (
 	ErrEmailExists        = errors.New("email already exists")
 	ErrInvalidPassword    = errors.New("invalid password")
 	ErrInvalidResetToken  = errors.New("invalid or expired token")
-	passwordResetTokenTTL = 15 * time.Minute
+	PasswordResetTokenTTL = 15 * time.Minute
 )
 
 type LicenseDeleter interface {
@@ -54,87 +52,12 @@ func NewService(repo *Repository, storeService *store.Service, profileService *p
 	}
 }
 
-func (s *Service) Create(ctx context.Context, input RegistrationInput) (*Account, error) {
-	normalizedEmail := strings.ToLower(strings.TrimSpace(input.Email))
-	trimmedName := strings.TrimSpace(input.Name)
-
-	_, err := s.repo.FindByEmail(ctx, normalizedEmail)
-	if err == nil {
-		return nil, ErrEmailExists
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-
-	hashed, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
-	if err != nil {
-		return nil, err
-	}
-
-	params := &stripe.CustomerParams{
-		Params: stripe.Params{Context: ctx},
-		Name:   stripe.String(trimmedName),
-		Email:  stripe.String(normalizedEmail),
-	}
-
-	c, err := customer.New(params)
-	if err != nil {
-		return nil, fmt.Errorf("erreur lors de la création du client Stripe: %w", err)
-	}
-	acc := &Account{
-		Email:            normalizedEmail,
-		Password:         string(hashed),
-		Name:             trimmedName,
-		StripeCustomerID: c.ID,
-	}
-	err = s.repo.Create(ctx, acc)
-	if err != nil {
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if _, delErr := customer.Del(c.ID, &stripe.CustomerParams{
-			Params: stripe.Params{Context: cleanupCtx},
-		}); delErr != nil {
-			log.Printf("Warning: failed to delete orphan Stripe customer %s: %v", c.ID, delErr)
-		}
-		return nil, fmt.Errorf("erreur lors de la création du compte: %w", err)
-	}
-
-	if s.emailClient != nil {
-		go s.sendWelcomeEmail(trimmedName, normalizedEmail)
-	}
-
-	return acc, nil
+func (s *Service) SetLicenseService(licenseService LicenseDeleter) {
+	s.licenseService = licenseService
 }
 
-func (s *Service) sendWelcomeEmail(name, recipientEmail string) {
-	content, err := email.GetWelcomeEmailContent(name, recipientEmail)
-	if err != nil {
-		log.Printf("Warning: erreur lors de la génération de l'email de bienvenue: %v", err)
-		return
-	}
-	if err := s.emailClient.SendEmail(recipientEmail, "Bienvenue chez Tili !", content); err != nil {
-		log.Printf("Warning: erreur lors de l'envoi de l'email de bienvenue: %v", err)
-	}
-}
-
-func (s *Service) Login(ctx context.Context, input LoginInput) (*Account, []store.Store, error) {
-	normalizedEmail := strings.ToLower(strings.TrimSpace(input.Email))
-
-	acc, err := s.repo.FindByEmail(ctx, normalizedEmail)
-	if err != nil {
-		return nil, nil, errors.New("invalid email or password")
-	}
-
-	if err := bcrypt.CompareHashAndPassword([]byte(acc.Password), []byte(input.Password)); err != nil {
-		return nil, nil, errors.New("invalid email or password")
-	}
-
-	stores, err := s.storeService.FindByBuyerID(ctx, acc.AccountID)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return acc, stores, nil
+func (s *Service) SetStoreService(storeService *store.Service) {
+	s.storeService = storeService
 }
 
 func (s *Service) ForgotPassword(ctx context.Context, emailAddr string) error {
@@ -148,14 +71,14 @@ func (s *Service) ForgotPassword(ctx context.Context, emailAddr string) error {
 		return err
 	}
 
-	rawToken, err := token.GenerateResetToken()
+	rawToken, err := token.GenerateRandomToken()
 	if err != nil {
 		return err
 	}
 
 	hashedToken := token.HashToken(rawToken)
 
-	err = s.repo.AddTokenInCache(ctx, hashedToken, acc.AccountID, passwordResetTokenTTL)
+	err = s.repo.AddTokenInCache(ctx, hashedToken, acc.AccountID, PasswordResetTokenTTL)
 	if err != nil {
 		return fmt.Errorf("error saving reset token in cache: %w", err)
 	}
@@ -213,12 +136,50 @@ func (s *Service) ResetPasswordWithToken(ctx context.Context, tokenString string
 		return fmt.Errorf("failed to hash password: %w", err)
 	}
 
-	err = s.repo.UpdatePassword(ctx, accountID, string(hashed))
+	err = s.repo.ResetPasswordAndRevokeSessions(ctx, accountID, string(hashed))
 	if err != nil {
 		return fmt.Errorf("failed to update password: %w", err)
 	}
-
 	return nil
+}
+
+func (s *Service) GenerateTokens(ctx context.Context, accountID uuid.UUID) (token.TokensResponse, error) {
+	acc, err := s.repo.FindByID(ctx, accountID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return token.TokensResponse{}, ErrAccountNotFound
+		}
+		return token.TokensResponse{}, err
+	}
+
+	accessToken, err := token.CreateAccountToken(acc.AccountID, acc.Name, acc.Email, acc.StripeCustomerID, acc.TokenVersion)
+	if err != nil {
+		return token.TokensResponse{}, fmt.Errorf("failed to create access token: %w", err)
+	}
+
+	refreshToken, err := token.GenerateRandomToken()
+	if err != nil {
+		return token.TokensResponse{}, fmt.Errorf("failed to generate refresh token: %w", err)
+	}
+
+	hashedRefreshToken := token.HashToken(refreshToken)
+
+	refreshTokenRecord := &RefreshToken{
+		AccountID:    acc.AccountID,
+		TokenHash:    hashedRefreshToken,
+		TokenVersion: acc.TokenVersion,
+		ExpiresAt:    time.Now().Add(utils.EnvDuration("TTL_REFRESH_TOKEN", time.Minute, 15)),
+	}
+
+	err = s.repo.AddRefreshToken(ctx, refreshTokenRecord)
+	if err != nil {
+		return token.TokensResponse{}, fmt.Errorf("failed to store refresh token in db: %w", err)
+	}
+
+	return token.TokensResponse{
+		AccessToken:  accessToken,
+		RefreshToken: refreshToken,
+	}, nil
 }
 
 func (s *Service) Exists(ctx context.Context, accountID uuid.UUID) (bool, error) {
@@ -289,7 +250,7 @@ func (s *Service) GetByID(ctx context.Context, id uuid.UUID) (*Account, error) {
 	return s.repo.FindByID(ctx, id)
 }
 
-func (s *Service) ResetPassword(ctx context.Context, id uuid.UUID, input ResetPasswordInput) error {
+func (s *Service) UpdatePassword(ctx context.Context, id uuid.UUID, input UpdatePasswordInput) error {
 	acc, err := s.repo.FindByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -307,5 +268,23 @@ func (s *Service) ResetPassword(ctx context.Context, id uuid.UUID, input ResetPa
 		return err
 	}
 
-	return s.repo.UpdatePassword(ctx, id, string(hashed))
+	err = s.repo.ResetPasswordAndRevokeSessions(ctx, id, string(hashed))
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (s *Service) IsTokenVersionValid(ctx context.Context, accountID uuid.UUID, tokenVersion int) (bool, error) {
+	//TODO: Optimize this by caching the token version in Redis to avoid hitting the database for every request.
+	dbVersion, err := s.repo.GetTokenVersion(ctx, accountID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+
+	return dbVersion == tokenVersion, nil
 }
